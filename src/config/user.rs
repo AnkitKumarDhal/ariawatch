@@ -1,15 +1,76 @@
 // this guy right here, it is the home for the user config handling
 use serde::{Deserialize, Serialize};
-use std::path::{Path, PathBuf};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+};
+
+// the 3 enums below this are all for themes,,, well i thought to give 6 preset themes, with the
+// native one being the default, it takes the colros of the terminal itself
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "kebab-case")]
+pub enum ThemePreset {
+    #[default]
+    Native,
+    CatppuccinMocha,
+    TokyoNightDark,
+    Everforest,
+    Dracula,
+    GruvboxDark,
+    RosePine,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
+pub struct ThemeColors {
+    pub black: Option<String>,
+    pub red: Option<String>,
+    pub green: Option<String>,
+    pub yellow: Option<String>,
+    pub blue: Option<String>,
+    pub magenta: Option<String>,
+    pub cyan: Option<String>,
+    pub white: Option<String>,
+    pub bright_black: Option<String>,
+    pub bright_red: Option<String>,
+    pub bright_green: Option<String>,
+    pub bright_yellow: Option<String>,
+    pub bright_blue: Option<String>,
+    pub bright_magenta: Option<String>,
+    pub bright_cyan: Option<String>,
+    pub bright_white: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
+pub struct ThemeConfig {
+    pub preset: ThemePreset,
+    // this ascii fallback is for wehn the terminal cannot show the glyphs
+    pub ascii_fallback: bool,
+    pub colors: ThemeColors,
+}
+
+// these are the default aria2 global settings options, and this might increase in future
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
+pub struct Aria2Config {
+    pub max_concurrent_downloads: u32,
+    pub max_overall_download_limit: u64,
+    pub max_overall_upload_limit: u64,
+    pub optimize_concurrent_downloads: bool,
+    pub options: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(default, deny_unknown_fields)]
 pub struct UserConfig {
     pub downloads: DownloadsConfig,
+    pub theme: ThemeConfig,
+    pub aria2: Aria2Config,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct DownloadsConfig {
     pub directory: PathBuf,
 }
@@ -18,6 +79,18 @@ impl Default for DownloadsConfig {
     fn default() -> Self {
         Self {
             directory: PathBuf::from("Downloads"),
+        }
+    }
+}
+
+impl Default for Aria2Config {
+    fn default() -> Self {
+        Self {
+            max_concurrent_downloads: 5,
+            max_overall_download_limit: 0,
+            max_overall_upload_limit: 0,
+            optimize_concurrent_downloads: false,
+            options: BTreeMap::new(),
         }
     }
 }
@@ -46,7 +119,7 @@ impl DownloadsConfig {
 
 #[cfg(test)]
 mod tests {
-    use super::{DownloadsConfig, UserConfig};
+    use super::{Aria2Config, DownloadsConfig, ThemePreset, UserConfig};
     use std::path::PathBuf;
 
     #[test]
@@ -93,21 +166,14 @@ mod tests {
     }
 
     #[test]
-    fn ignores_unknown_configuration_fields() {
-        let config: UserConfig = serde_json::from_str(
-            r#"
-            {
-                "unknown_setting": true,
-                "downloads": {
-                    "directory": "Documents",
-                    "unknown_option": "ignored"
-                }
-            }
-            "#,
-        )
-        .unwrap();
-
-        assert_eq!(config.downloads.directory, PathBuf::from("Documents"));
+    fn rejects_unknown_configuration_fields() {
+        assert!(serde_json::from_str::<UserConfig>(r#"{"unknown_setting":true}"#).is_err());
+        assert!(
+            serde_json::from_str::<UserConfig>(
+                r#"{"downloads":{"directory":"Documents","unknown_option":"ignored"}}"#
+            )
+            .is_err()
+        );
     }
 
     #[test]
@@ -141,5 +207,24 @@ mod tests {
         let resolved = config.resolve_directory(&PathBuf::from("/home/test"));
 
         assert_eq!(resolved, PathBuf::from("/home/test/~anotheruser/Downloads"));
+    }
+
+    #[test]
+    fn default_theme_uses_native_preset() {
+        let config = UserConfig::default();
+
+        assert_eq!(config.theme.preset, ThemePreset::Native);
+        assert!(!config.theme.ascii_fallback);
+    }
+
+    #[test]
+    fn default_aria2_configuration_uses_engine_defaults() {
+        let config = Aria2Config::default();
+
+        assert_eq!(config.max_concurrent_downloads, 5);
+        assert_eq!(config.max_overall_download_limit, 0);
+        assert_eq!(config.max_overall_upload_limit, 0);
+        assert!(!config.optimize_concurrent_downloads);
+        assert!(config.options.is_empty());
     }
 }

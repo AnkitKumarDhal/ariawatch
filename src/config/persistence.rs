@@ -1,4 +1,4 @@
-use crate::config::{DownloadsConfig, UserConfig};
+use crate::config::UserConfig;
 use std::{
     fs::{self, OpenOptions},
     io::{Read, Write},
@@ -42,9 +42,11 @@ pub fn load_or_create(path: &Path) -> Result<UserConfig, String> {
     match fs::symlink_metadata(path) {
         Ok(_) => read_config(path),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            let config = UserConfig {
-                downloads: DownloadsConfig::default(),
-            };
+            let mut config = UserConfig::default();
+
+            // figure out the downloads directory from the user's system, rather than assuming the default
+            config.downloads.directory = dirs::download_dir()
+                .ok_or_else(|| String::from("Could not determine the user's Download directory"))?;
 
             let contents = toml::to_string_pretty(&config)
                 .map_err(|error| format!("Could not serialize default config: {error}"))?;
@@ -354,12 +356,16 @@ mod tests {
 
         let config = load_or_create(&path).unwrap();
 
-        assert_eq!(config, UserConfig::default());
+        let expected_directory = dirs::download_dir().unwrap();
+
+        assert_eq!(config.downloads.directory, expected_directory);
         assert!(path.is_file());
 
         let contents = fs::read_to_string(&path).unwrap();
         assert!(contents.contains("[downloads]"));
-        assert!(contents.contains("directory = \"Downloads\""));
+
+        let saved_config: UserConfig = toml::from_str(&contents).unwrap();
+        assert_eq!(saved_config, config);
 
         fs::remove_dir_all(root).unwrap();
     }
@@ -403,6 +409,7 @@ mod tests {
             downloads: DownloadsConfig {
                 directory: PathBuf::from("/mnt/storage/downloads"),
             },
+            ..UserConfig::default()
         };
 
         save(&path, &config).unwrap();
@@ -431,7 +438,7 @@ mod tests {
     }
 
     #[test]
-    fn unknown_toml_fields_are_ignored() {
+    fn rejects_unknown_toml_fields() {
         let (root, path) = test_path();
 
         fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -442,9 +449,7 @@ mod tests {
         )
         .unwrap();
 
-        let config = load_or_create(&path).unwrap();
-
-        assert_eq!(config.downloads.directory, PathBuf::from("Documents"));
+        assert!(load_or_create(&path).is_err());
 
         fs::remove_dir_all(root).unwrap();
     }
@@ -526,12 +531,14 @@ mod tests {
             downloads: DownloadsConfig {
                 directory: PathBuf::from("First"),
             },
+            ..UserConfig::default()
         };
 
         let second_config = UserConfig {
             downloads: DownloadsConfig {
                 directory: PathBuf::from("Second"),
             },
+            ..UserConfig::default()
         };
 
         save(&path, &first_config).unwrap();

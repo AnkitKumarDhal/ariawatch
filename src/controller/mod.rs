@@ -285,7 +285,7 @@ mod tests {
 
         let download_dir = load_download_directory(&paths, &home_dir).unwrap();
 
-        assert_eq!(download_dir, home_dir.join("Downloads"));
+        assert_eq!(download_dir, dirs::download_dir().unwrap());
         assert!(paths.config_file().is_file());
 
         fs::remove_dir_all(root).unwrap();
