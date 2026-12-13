@@ -20,6 +20,21 @@ pub enum ThemePreset {
     RosePine,
 }
 
+// the way it will be written in the config.toml file
+impl ThemePreset {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Native => "native",
+            Self::CatppuccinMocha => "catppuccin-mocha",
+            Self::TokyoNightDark => "tokyonight-dark",
+            Self::GruvboxDark => "gruvbox-dark",
+            Self::RosePine => "rosepine",
+            Self::Dracula => "dracula",
+            Self::Everforest => "everforest",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
 pub struct ThemeColors {

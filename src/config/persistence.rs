@@ -34,6 +34,80 @@ fn is_reparse_point(metadata: &fs::Metadata) -> bool {
     metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
 }
 
+// the name says it all lmao
+fn default_config_contents(config: &UserConfig) -> Result<String, String> {
+    let directory = toml::Value::String(config.downloads.directory.to_string_lossy().into_owned());
+
+    Ok(format!(
+        r##"# AriaWatch configuration
+# Changes take effect the next time AriaWatch is launched.
+
+[downloads]
+# Default directory for new downloads.
+directory = {directory}
+
+
+[theme]
+# Available: native, catppuccin-mocha, tokyo-night-dark,
+# dracula, gruvbox-dark, everforest, rose-pine
+preset = "{}"
+
+# Use ASCII symbols instead of Unicode symbols.
+ascii-fallback = {}
+
+
+[theme.colors]
+# Optional ANSI color overrides.
+# Specify only the colors you want to customize.
+# Values must use hexadecimal RGB format.
+#
+# black = "#000000"
+# red = "#FF0000"
+# green = "#00FF00"
+# yellow = "#FFFF00"
+# blue = "#0000FF"
+# magenta = "#FF00FF"
+# cyan = "#00FFFF"
+# white = "#FFFFFF"
+# bright-black = "#808080"
+# bright-red = "#FF5555"
+# bright-green = "#50FA7B"
+# bright-yellow = "#F1FA8C"
+# bright-blue = "#BD93F9"
+# bright-magenta = "#FF79C6"
+# bright-cyan = "#8BE9FD"
+# bright-white = "#FFFFFF"
+
+
+[aria2]
+# Maximum number of concurrent downloads.
+max-concurrent-downloads = {}
+
+# Maximum overall download speed in bytes per second.
+# 0 means unlimited.
+max-overall-download-limit = {}
+
+# Maximum overall upload speed in bytes per second.
+# 0 means unlimited.
+max-overall-upload-limit = {}
+
+# Automatically adjust concurrent downloads according to bandwidth.
+optimize-concurrent-downloads = {}
+
+
+[aria2.options]
+# Additional engine-wide aria2 options can be specified here.
+# Do not put per-download options in this section.
+"##,
+        config.theme.preset.as_str(),
+        config.theme.ascii_fallback,
+        config.aria2.max_concurrent_downloads,
+        config.aria2.max_overall_download_limit,
+        config.aria2.max_overall_upload_limit,
+        config.aria2.optimize_concurrent_downloads,
+    ))
+}
+
 // this loads the config file, and creates a default file if one does not exist, that too with default settings (pretty neat feature imo)
 pub fn load_or_create(path: &Path) -> Result<UserConfig, String> {
     let parent = parent_dir(path)?;
@@ -48,8 +122,7 @@ pub fn load_or_create(path: &Path) -> Result<UserConfig, String> {
             config.downloads.directory = dirs::download_dir()
                 .ok_or_else(|| String::from("Could not determine the user's Download directory"))?;
 
-            let contents = toml::to_string_pretty(&config)
-                .map_err(|error| format!("Could not serialize default config: {error}"))?;
+            let contents = default_config_contents(&config)?;
 
             if create_default_file(path, &contents)? {
                 Ok(config)
@@ -362,7 +435,13 @@ mod tests {
         assert!(path.is_file());
 
         let contents = fs::read_to_string(&path).unwrap();
+        assert!(contents.contains("# AriaWatch configuration"));
         assert!(contents.contains("[downloads]"));
+        assert!(contents.contains("[theme]"));
+        assert!(contents.contains("[theme.colors]"));
+        assert!(contents.contains("[aria2]"));
+        assert!(contents.contains("[aria2.options]"));
+        assert!(contents.contains("# Maximum number of concurrent downloads."));
 
         let saved_config: UserConfig = toml::from_str(&contents).unwrap();
         assert_eq!(saved_config, config);
