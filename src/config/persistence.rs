@@ -318,8 +318,14 @@ fn read_config(path: &Path) -> Result<UserConfig, String> {
     file.read_to_string(&mut contents)
         .map_err(|error| format!("Could not read config file {}: {error}", path.display()))?;
 
-    toml::from_str(&contents)
-        .map_err(|error| format!("Invalid config in {}: {error}", path.display()))
+    let config: UserConfig = toml::from_str(&contents)
+        .map_err(|error| format!("Invalid config in {}: {error}", path.display()))?;
+
+    config
+        .validate()
+        .map_err(|error| format!("Invalid config in {}: {error}", path.display()))?;
+
+    Ok(config)
 }
 
 // creates the initial default config without overwriting the file created *concurrently* by another process
@@ -634,6 +640,19 @@ mod tests {
             .count();
 
         assert_eq!(temporary_files, 0);
+
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn rejects_invalid_configuration_values() {
+        let (root, path) = test_path();
+
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+
+        fs::write(&path, "[aria2]\nmax-concurrent-downloads = 0\n").unwrap();
+
+        assert!(load_or_create(&path).is_err());
 
         fs::remove_dir_all(root).unwrap();
     }

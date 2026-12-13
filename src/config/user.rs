@@ -26,13 +26,19 @@ impl ThemePreset {
         match self {
             Self::Native => "native",
             Self::CatppuccinMocha => "catppuccin-mocha",
-            Self::TokyoNightDark => "tokyonight-dark",
+            Self::TokyoNightDark => "tokyo-night-dark",
             Self::GruvboxDark => "gruvbox-dark",
-            Self::RosePine => "rosepine",
+            Self::RosePine => "rose-pine",
             Self::Dracula => "dracula",
             Self::Everforest => "everforest",
         }
     }
+}
+
+// validation of colors
+fn is_valid_hex_color(value: &str) -> bool {
+    let value = value.strip_prefix("#").unwrap_or(value);
+    value.len() == 6 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -56,6 +62,39 @@ pub struct ThemeColors {
     pub bright_white: Option<String>,
 }
 
+impl ThemeColors {
+    fn validate(&self) -> Result<(), String> {
+        let colors = [
+            ("black", &self.black),
+            ("red", &self.red),
+            ("green", &self.green),
+            ("yellow", &self.yellow),
+            ("blue", &self.blue),
+            ("magenta", &self.magenta),
+            ("cyan", &self.cyan),
+            ("white", &self.white),
+            ("bright-black", &self.bright_black),
+            ("bright-red", &self.bright_red),
+            ("bright-green", &self.bright_green),
+            ("bright-yellow", &self.bright_yellow),
+            ("bright-blue", &self.bright_blue),
+            ("bright-magenta", &self.bright_magenta),
+            ("bright-cyan", &self.bright_cyan),
+            ("bright-white", &self.bright_white),
+        ];
+
+        for (name, color) in colors {
+            if let Some(color) = color
+                && !is_valid_hex_color(color)
+            {
+                return Err(format!("Invalid theme color for '{name}': {color}"));
+            }
+        }
+
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
 pub struct ThemeConfig {
@@ -63,6 +102,12 @@ pub struct ThemeConfig {
     // this ascii fallback is for wehn the terminal cannot show the glyphs
     pub ascii_fallback: bool,
     pub colors: ThemeColors,
+}
+
+impl ThemeConfig {
+    fn validate(&self) -> Result<(), String> {
+        self.colors.validate()
+    }
 }
 
 // these are the default aria2 global settings options, and this might increase in future
@@ -110,6 +155,18 @@ impl Default for Aria2Config {
     }
 }
 
+impl Aria2Config {
+    fn validate(&self) -> Result<(), String> {
+        if self.max_concurrent_downloads == 0 {
+            return Err(String::from(
+                "Max. concurrent downloads must be greater than 0",
+            ));
+        }
+
+        Ok(())
+    }
+}
+
 impl DownloadsConfig {
     // Resolves the configured directory according to the user's home directory
     // in the config file, relative directories are automatically expanded to the home
@@ -129,6 +186,14 @@ impl DownloadsConfig {
         }
 
         home_dir.join(&self.directory)
+    }
+}
+
+impl UserConfig {
+    pub fn validate(&self) -> Result<(), String> {
+        self.theme.validate()?;
+        self.aria2.validate()?;
+        Ok(())
     }
 }
 
@@ -241,5 +306,45 @@ mod tests {
         assert_eq!(config.max_overall_upload_limit, 0);
         assert!(!config.optimize_concurrent_downloads);
         assert!(config.options.is_empty());
+    }
+
+    #[test]
+    fn rejects_invalid_theme_colors() {
+        let config: UserConfig = toml::from_str(
+            r##"
+        [theme.colors]
+        red = "#GGGGGG"
+        "##,
+        )
+        .unwrap();
+
+        assert!(config.validate().is_err());
+    }
+
+    #[test]
+    fn accepts_valid_theme_colors() {
+        let config: UserConfig = toml::from_str(
+            r##"
+        [theme.colors]
+        red = "#FF5555"
+        blue = "#0000FF"
+        "##,
+        )
+        .unwrap();
+
+        assert!(config.validate().is_ok());
+    }
+
+    #[test]
+    fn rejects_zero_concurrent_downloads() {
+        let config: UserConfig = toml::from_str(
+            r#"
+        [aria2]
+        max-concurrent-downloads = 0
+        "#,
+        )
+        .unwrap();
+
+        assert!(config.validate().is_err());
     }
 }
