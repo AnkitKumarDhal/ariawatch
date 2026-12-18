@@ -1,6 +1,11 @@
 // this bad boi manmages the aria2 instance,,, now we're talking the whole download *management*
 // setup, not just a monitor
-use crate::{aria2, config::Aria2Config, logging, paths::AppPaths};
+use crate::{
+    aria2::{self, call_rpc_method},
+    config::Aria2Config,
+    logging,
+    paths::AppPaths,
+};
 use std::{
     fs::{self, OpenOptions},
     io::{self, Write},
@@ -54,6 +59,47 @@ fn resolve_aria2_executable(current_exe: Option<&Path>) -> PathBuf {
     }
 
     PathBuf::from(exec_name)
+}
+
+// verification helper for all the custom global options i the config file
+fn verify_global_options(config: &Aria2Config, actual: &serde_json::Value) -> Result<(), String> {
+    let actual = actual
+        .as_object()
+        .ok_or_else(|| String::from("aria2 returned invalid global optiosn"))?;
+
+    let mut expected = config.options.clone();
+
+    expected.insert(
+        String::from("max-concurrent-downloads"),
+        config.max_concurrent_downloads.to_string(),
+    );
+    expected.insert(
+        String::from("max-overall-download-limit"),
+        config.max_overall_download_limit.to_string(),
+    );
+    expected.insert(
+        String::from("max-overall-upload-limit"),
+        config.max_overall_upload_limit.to_string(),
+    );
+    expected.insert(
+        String::from("optimize-concurrent-downloads"),
+        config.optimize_concurrent_downloads.to_string(),
+    );
+
+    for (name, expected_value) in expected {
+        let actual_value = actual
+            .get(&name)
+            .and_then(serde_json::Value::as_str)
+            .ok_or_else(|| format!("aria2 did not report configured option '{name}'"))?;
+
+        if actual_value != expected_value {
+            return Err(format!(
+                "aria2 option '{name}' mismatch: expected '{expected_value}', got '{actual_value}'"
+            ));
+        }
+    }
+
+    Ok(())
 }
 
 pub(super) struct ManagedAria2 {
@@ -161,6 +207,16 @@ impl ManagedAria2 {
                 ));
             }
         }
+
+        let actual_options = call_rpc_method(
+            RPC_ENDPOINT,
+            "aria2.getGlobalOption",
+            Vec::new(),
+            Some(&managed.rpc_secret),
+        )
+        .map_err(|error| format!("Could not verify aria2 options: {error}"))?;
+
+        verify_global_options(config, &actual_options)?;
 
         logging::info("Managed aria2c RPC is ready");
 
@@ -481,8 +537,9 @@ fn write_secret_atomically(path: &Path, value: &str) -> Result<(), String> {
 mod tests {
     use super::{
         ManagedAria2, RpcSecretFile, generate_secret, prepare_private_dir, prepare_session_file,
-        resolve_aria2_executable,
+        resolve_aria2_executable, verify_global_options,
     };
+    use crate::config::Aria2Config;
     use std::{
         fs,
         process::Command,
@@ -680,5 +737,51 @@ mod tests {
         );
 
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn verifies_configured_global_aria2_options() {
+        let mut config = Aria2Config {
+            max_concurrent_downloads: 8,
+            max_overall_download_limit: 2048,
+            max_overall_upload_limit: 1024,
+            optimize_concurrent_downloads: true,
+            ..Aria2Config::default()
+        };
+
+        config
+            .options
+            .insert(String::from("split"), String::from("4"));
+
+        let actual = serde_json::json!({
+            "max-concurrent-downloads": "8",
+            "max-overall-download-limit": "2048",
+            "max-overall-upload-limit": "1024",
+            "optimize-concurrent-downloads": "true",
+            "split": "4"
+        });
+
+        assert!(verify_global_options(&config, &actual).is_ok());
+    }
+
+    #[test]
+    fn rejects_mismatched_global_aria2_options() {
+        let mut config = Aria2Config::default();
+
+        config
+            .options
+            .insert(String::from("split"), String::from("4"));
+
+        let actual = serde_json::json!({
+            "max-concurrent-downloads": "5",
+            "max-overall-download-limit": "0",
+            "max-overall-upload-limit": "0",
+            "optimize-concurrent-downloads": "false",
+            "split": "2"
+        });
+
+        let error = verify_global_options(&config, &actual).unwrap_err();
+
+        assert!(error.contains("split"));
     }
 }
