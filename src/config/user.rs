@@ -155,12 +155,52 @@ impl Default for Aria2Config {
     }
 }
 
+// options that are already managed
+const MANAGED_ARIA2_OPTIONS: &[&str] = &[
+    "dir",
+    "save-session",
+    "max-concurrent-downloads",
+    "max-overall-upload-limit",
+    "max-overall-download-limit",
+    "optimize-concurrent-downloads",
+];
+
+// these cannot be applied through the global options method of aria2
+const NON_GLOBAL_ARIA2_OPTIONS: &[&str] = &["checksum", "index-out", "out", "pause", "select-file"];
+
+fn is_valid_aria2_option_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.split('-').all(|part| {
+            !part.is_empty()
+                && part
+                    .bytes()
+                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
+        })
+}
+
 impl Aria2Config {
     fn validate(&self) -> Result<(), String> {
         if self.max_concurrent_downloads == 0 {
             return Err(String::from(
                 "Max. concurrent downloads must be greater than 0",
             ));
+        }
+
+        // validates if the options provided are actually manageable and valid
+        for name in self.options.keys() {
+            if !is_valid_aria2_option_name(name) {
+                return Err(format!(
+                    "Invalid aria2 option name '{name}': use lowercase kebab-case without '--'"
+                ));
+            }
+
+            if MANAGED_ARIA2_OPTIONS.contains(&name.as_str()) {
+                return Err(format!("Ariawatch manages '{name}' option separately"));
+            }
+
+            if NON_GLOBAL_ARIA2_OPTIONS.contains(&name.as_str()) {
+                return Err(format!("aria2 option '{name}' is not manageable globally"));
+            }
         }
 
         Ok(())
@@ -201,6 +241,16 @@ impl UserConfig {
 mod tests {
     use super::{Aria2Config, DownloadsConfig, ThemePreset, UserConfig};
     use std::path::PathBuf;
+
+    fn config_with_option(name: &str) -> UserConfig {
+        let mut config = UserConfig::default();
+        config
+            .aria2
+            .options
+            .insert(name.to_owned(), String::from("1"));
+
+        config
+    }
 
     #[test]
     fn default_configuration_uses_downloads_directory() {
@@ -346,5 +396,50 @@ mod tests {
         .unwrap();
 
         assert!(config.validate().is_err());
+    }
+
+    #[test]
+    fn accepts_custom_global_aria2_options() {
+        let config = config_with_option("split");
+
+        assert!(config.validate().is_ok());
+    }
+
+    #[test]
+    fn rejects_malformed_aria2_option_names() {
+        let config = config_with_option("--split");
+
+        assert!(config.validate().is_err());
+    }
+
+    #[test]
+    fn rejects_ariawatch_managed_aria2_options() {
+        for name in [
+            "dir",
+            "save-session",
+            "max-concurrent-downloads",
+            "max-overall-download-limit",
+            "max-overall-upload-limit",
+            "optimize-concurrent-downloads",
+        ] {
+            let config = config_with_option(name);
+
+            assert!(
+                config.validate().is_err(),
+                "accepted reserved option: {name}"
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_non_global_aria2_options() {
+        for name in ["checksum", "index-out", "out", "pause", "select-file"] {
+            let config = config_with_option(name);
+
+            assert!(
+                config.validate().is_err(),
+                "accepted non-global option: {name}"
+            );
+        }
     }
 }

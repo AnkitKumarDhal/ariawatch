@@ -159,6 +159,10 @@ pub fn save(path: &Path, config: &UserConfig) -> Result<(), String> {
     prepare_config_dir(parent)?;
     validate_existing_file(path)?;
 
+    config
+        .validate()
+        .map_err(|error| format!("Invalid config: {error}"))?;
+
     let contents = toml::to_string_pretty(config)
         .map_err(|error| format!("Could not serialize config: {error}"))?;
 
@@ -675,6 +679,22 @@ mod tests {
         fs::write(&path, "[aria2]\nmax-concurrent-downloads = 0\n").unwrap();
 
         assert!(load_or_create(&path).is_err());
+
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn refuses_to_save_invalid_aria2_options() {
+        let (root, path) = test_path();
+
+        let mut config = UserConfig::default();
+        config
+            .aria2
+            .options
+            .insert(String::from("dir"), String::from("/tmp"));
+
+        assert!(save(&path, &config).is_err());
+        assert!(!path.exists());
 
         fs::remove_dir_all(root).unwrap();
     }

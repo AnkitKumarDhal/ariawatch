@@ -142,6 +142,26 @@ impl ManagedAria2 {
         };
 
         managed.wait_until_ready()?;
+
+        if !config.options.is_empty() {
+            let options = serde_json::to_value(&config.options)
+                .map_err(|error| format!("Could not serialize custom aria2 options: {error}"))?;
+
+            let response = aria2::call_rpc_method(
+                RPC_ENDPOINT,
+                "aria2.changeGlobalOption",
+                vec![options],
+                Some(&managed.rpc_secret),
+            )
+            .map_err(|error| format!("Could not apply custom aria2 options: {error}"))?;
+
+            if response.as_str() != Some("OK") {
+                return Err(format!(
+                    "Unexpected response when applying custom aria2 options: {response}"
+                ));
+            }
+        }
+
         logging::info("Managed aria2c RPC is ready");
 
         Ok(managed)
