@@ -108,6 +108,20 @@ optimize-concurrent-downloads = {}
     ))
 }
 
+// checks if the system-provided download directory exists, or else use ~/Downloads
+fn resolve_default_download_directory(
+    downloads_directory: Option<PathBuf>,
+    home_directory: Option<PathBuf>,
+) -> PathBuf {
+    downloads_directory
+        .or_else(|| home_directory.map(|home| home.join("Downloads")))
+        .unwrap_or_else(|| PathBuf::from("Downloads"))
+}
+
+fn default_download_directory() -> PathBuf {
+    resolve_default_download_directory(dirs::download_dir(), dirs::home_dir())
+}
+
 // this loads the config file, and creates a default file if one does not exist, that too with default settings (pretty neat feature imo)
 pub fn load_or_create(path: &Path) -> Result<UserConfig, String> {
     let parent = parent_dir(path)?;
@@ -118,9 +132,8 @@ pub fn load_or_create(path: &Path) -> Result<UserConfig, String> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             let mut config = UserConfig::default();
 
-            // figure out the downloads directory from the user's system, rather than assuming the default
-            config.downloads.directory = dirs::download_dir()
-                .ok_or_else(|| String::from("Could not determine the user's Download directory"))?;
+            // use the default download directory
+            config.downloads.directory = default_download_directory();
 
             let contents = default_config_contents(&config)?;
 
@@ -403,8 +416,9 @@ fn write_temporary_file(path: &Path, contents: &str) -> Result<PathBuf, String> 
 
 #[cfg(test)]
 mod tests {
-    use super::{load_or_create, save};
-    use crate::config::{DownloadsConfig, UserConfig};
+    use super::super::user::DownloadsConfig;
+    use super::{default_download_directory, load_or_create, save};
+    use crate::config::UserConfig;
     use std::{
         fs,
         path::PathBuf,
@@ -435,7 +449,7 @@ mod tests {
 
         let config = load_or_create(&path).unwrap();
 
-        let expected_directory = dirs::download_dir().unwrap();
+        let expected_directory = default_download_directory();
 
         assert_eq!(config.downloads.directory, expected_directory);
         assert!(path.is_file());
@@ -453,6 +467,14 @@ mod tests {
         assert_eq!(saved_config, config);
 
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn falls_back_to_home_downloads_directory() {
+        let directory =
+            super::resolve_default_download_directory(None, Some(PathBuf::from("/home/test")));
+
+        assert_eq!(directory, PathBuf::from("/home/test/Downloads"));
     }
 
     #[test]

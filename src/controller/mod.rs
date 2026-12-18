@@ -290,7 +290,11 @@ mod tests {
         let config = load_user_config(&paths).unwrap();
         let download_dir = config.downloads.resolve_directory(&home_dir);
 
-        assert_eq!(download_dir, dirs::download_dir().unwrap());
+        let expected_directory = dirs::download_dir()
+            .or_else(|| dirs::home_dir().map(|home| home.join("Downloads")))
+            .unwrap_or_else(|| PathBuf::from("Downloads"));
+
+        assert_eq!(download_dir, expected_directory);
         assert!(paths.config_file().is_file());
 
         fs::remove_dir_all(root).unwrap();

@@ -118,7 +118,7 @@ impl ManagedAria2 {
             .arg(format!("--max-concurrent-downloads={}", config.max_concurrent_downloads))
             .arg(format!("--max-overall-download-limit={}", config.max_overall_download_limit))
             .arg(format!("--max-overall-upload-limit={}", config.max_overall_upload_limit))
-            .arg(format!("--optimize_concurrent_downloads={}", config.optimize_concurrent_downloads))
+            .arg(format!("--optimize-concurrent-downloads={}", config.optimize_concurrent_downloads))
             .current_dir(download_dir)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
