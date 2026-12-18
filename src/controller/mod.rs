@@ -2,7 +2,11 @@ mod aria2_process;
 mod ipc;
 mod launcher;
 mod lock;
-use crate::{config::persistence, logging, paths::AppPaths};
+use crate::{
+    config::{UserConfig, persistence},
+    logging,
+    paths::AppPaths,
+};
 pub use lock::ControllerLock;
 use std::{
     fs::{self, OpenOptions},
@@ -89,9 +93,8 @@ pub fn stop(paths: &AppPaths) -> Result<(), String> {
 }
 
 // this one just loads the downloads directory from the config file
-fn load_download_directory(paths: &AppPaths, home_dir: &Path) -> Result<PathBuf, String> {
-    let config = persistence::load_or_create(&paths.config_file())?;
-    Ok(config.downloads.resolve_directory(home_dir))
+fn load_user_config(paths: &AppPaths) -> Result<UserConfig, String> {
+    persistence::load_or_create(&paths.config_file())
 }
 
 // just runs internal controller (testing)
@@ -132,9 +135,10 @@ pub fn run_internal() -> Result<(), String> {
         .filter(|path| path.is_absolute())
         .ok_or_else(|| String::from("Could not determine the home directory"))?;
 
-    let download_dir = load_download_directory(&paths, &home_dir)?;
+    let user_config = load_user_config(&paths)?;
+    let download_dir = user_config.downloads.resolve_directory(&home_dir);
 
-    let mut aria2 = aria2_process::ManagedAria2::start(&paths, &download_dir)?;
+    let mut aria2 = aria2_process::ManagedAria2::start(&paths, &download_dir, &user_config.aria2)?;
 
     ipc::run(&paths, &mut aria2)
 }
@@ -243,7 +247,7 @@ fn remove_stale_pid_file(path: &Path) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{ControllerInstance, load_download_directory};
+    use super::{ControllerInstance, load_user_config};
     use crate::paths::AppPaths;
     use std::{
         fs,
@@ -283,7 +287,8 @@ mod tests {
     fn uses_default_download_directory_when_config_is_missing() {
         let (root, paths, home_dir) = config_test_paths();
 
-        let download_dir = load_download_directory(&paths, &home_dir).unwrap();
+        let config = load_user_config(&paths).unwrap();
+        let download_dir = config.downloads.resolve_directory(&home_dir);
 
         assert_eq!(download_dir, dirs::download_dir().unwrap());
         assert!(paths.config_file().is_file());
@@ -303,7 +308,8 @@ mod tests {
         )
         .unwrap();
 
-        let download_dir = load_download_directory(&paths, &home_dir).unwrap();
+        let config = load_user_config(&paths).unwrap();
+        let download_dir = config.downloads.resolve_directory(&home_dir);
 
         assert_eq!(download_dir, home_dir.join("Documents/Downloads"));
 

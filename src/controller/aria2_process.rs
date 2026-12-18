@@ -1,6 +1,6 @@
 // this bad boi manmages the aria2 instance,,, now we're talking the whole download *management*
 // setup, not just a monitor
-use crate::{aria2, logging, paths::AppPaths};
+use crate::{aria2, config::Aria2Config, logging, paths::AppPaths};
 use std::{
     fs::{self, OpenOptions},
     io::{self, Write},
@@ -71,7 +71,11 @@ struct RpcSecretFile {
 impl ManagedAria2 {
     // starts the managed aria2 service (finding the perfect set of arguments for the aria2c was
     // hell)
-    pub(super) fn start(paths: &AppPaths, download_dir: &Path) -> Result<Self, String> {
+    pub(super) fn start(
+        paths: &AppPaths,
+        download_dir: &Path,
+        config: &Aria2Config,
+    ) -> Result<Self, String> {
         paths.prepare_runtime_dir()?;
         prepare_private_dir(&paths.data_dir)?;
 
@@ -111,6 +115,10 @@ impl ManagedAria2 {
             .arg("--quiet=true")
             .arg("--summary-interval=0")
             .arg(format!("--dir={}", download_dir.display()))
+            .arg(format!("--max-concurrent-downloads={}", config.max_concurrent_downloads))
+            .arg(format!("--max-overall-download-limit={}", config.max_overall_download_limit))
+            .arg(format!("--max-overall-upload-limit={}", config.max_overall_upload_limit))
+            .arg(format!("--optimize_concurrent_downloads={}", config.optimize_concurrent_downloads))
             .current_dir(download_dir)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
