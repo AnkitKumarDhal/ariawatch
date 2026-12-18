@@ -158,10 +158,21 @@ impl Default for Aria2Config {
 // options that are already managed
 const MANAGED_ARIA2_OPTIONS: &[&str] = &[
     "dir",
+    "no-conf",
+    "daemon",
+    "stop-with-process",
+    "enable-rpc",
+    "input-file",
     "save-session",
+    "save-session-interval",
+    "bt-save-metadata",
+    "bt-load-saved-metadata",
+    "continue",
+    "quiet",
+    "summary-interval",
     "max-concurrent-downloads",
-    "max-overall-upload-limit",
     "max-overall-download-limit",
+    "max-overall-upload-limit",
     "optimize-concurrent-downloads",
 ];
 
@@ -194,7 +205,7 @@ impl Aria2Config {
                 ));
             }
 
-            if MANAGED_ARIA2_OPTIONS.contains(&name.as_str()) {
+            if name.starts_with("rpc-") || MANAGED_ARIA2_OPTIONS.contains(&name.as_str()) {
                 return Err(format!("Ariawatch manages '{name}' option separately"));
             }
 
@@ -439,6 +450,24 @@ mod tests {
             assert!(
                 config.validate().is_err(),
                 "accepted non-global option: {name}"
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_rpc_options_managed_by_ariawatch() {
+        for name in [
+            "rpc-secret",
+            "rpc-listen-port",
+            "rpc-listen-all",
+            "rpc-allow-origin-all",
+            "rpc-secure",
+        ] {
+            let config = config_with_option(name);
+
+            assert!(
+                config.validate().is_err(),
+                "accepted reserved RPC option: {name}"
             );
         }
     }

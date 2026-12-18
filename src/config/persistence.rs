@@ -97,6 +97,7 @@ optimize-concurrent-downloads = {}
 
 [aria2.options]
 # Additional engine-wide aria2 options can be specified here.
+# Use option names without the leading "--".
 # Do not put per-download options in this section.
 "##,
         config.theme.preset.as_str(),
