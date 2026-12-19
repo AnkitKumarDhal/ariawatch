@@ -1,6 +1,23 @@
-use ratatui::style::Color;
-
 use crate::config::{ThemeConfig, ThemePreset};
+use ratatui::style::{Color, Modifier, Style};
+
+// ALL the ansi colors that can be overridden
+pub(super) const ANSI_BLACK: usize = 0;
+pub(super) const ANSI_RED: usize = 1;
+pub(super) const ANSI_GREEN: usize = 2;
+pub(super) const ANSI_YELLOW: usize = 3;
+pub(super) const ANSI_BLUE: usize = 4;
+pub(super) const ANSI_MAGENTA: usize = 5;
+pub(super) const ANSI_CYAN: usize = 6;
+pub(super) const ANSI_WHITE: usize = 7;
+pub(super) const ANSI_BRIGHT_BLACK: usize = 8;
+pub(super) const ANSI_BRIGHT_RED: usize = 9;
+pub(super) const ANSI_BRIGHT_GREEN: usize = 10;
+pub(super) const ANSI_BRIGHT_YELLOW: usize = 11;
+pub(super) const ANSI_BRIGHT_BLUE: usize = 12;
+pub(super) const ANSI_BRIGHT_MAGENTA: usize = 13;
+pub(super) const ANSI_BRIGHT_CYAN: usize = 14;
+pub(super) const ANSI_BRIGHT_WHITE: usize = 15;
 
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Theme {
@@ -11,6 +28,7 @@ pub(super) struct Theme {
     pub(super) warning: Color,
     pub(super) error: Color,
     pub(super) progress: Color,
+    pub(super) ansi: [Color; 16],
 }
 
 impl Theme {
@@ -18,15 +36,50 @@ impl Theme {
     pub(super) fn from_config(config: &ThemeConfig) -> Self {
         let mut theme = preset_theme(config.preset);
 
-        theme.border = resolve_color(config.colors.bright_black.as_deref(), theme.border);
-        theme.accent = resolve_color(config.colors.cyan.as_deref(), theme.accent);
-        theme.muted = resolve_color(config.colors.bright_black.as_deref(), theme.muted);
+        let overrides = [
+            config.colors.black.as_deref(),
+            config.colors.red.as_deref(),
+            config.colors.green.as_deref(),
+            config.colors.yellow.as_deref(),
+            config.colors.blue.as_deref(),
+            config.colors.magenta.as_deref(),
+            config.colors.cyan.as_deref(),
+            config.colors.white.as_deref(),
+            config.colors.bright_black.as_deref(),
+            config.colors.bright_red.as_deref(),
+            config.colors.bright_green.as_deref(),
+            config.colors.bright_yellow.as_deref(),
+            config.colors.bright_blue.as_deref(),
+            config.colors.bright_magenta.as_deref(),
+            config.colors.bright_cyan.as_deref(),
+            config.colors.bright_white.as_deref(),
+        ];
+
+        for (index, value) in overrides.into_iter().enumerate() {
+            theme.ansi[index] = resolve_color(value, theme.ansi[index]);
+        }
+
+        theme.border = theme.ansi[ANSI_BRIGHT_BLACK];
+        theme.muted = theme.ansi[ANSI_BRIGHT_BLACK];
+
         theme.success = resolve_color(config.colors.green.as_deref(), theme.success);
         theme.warning = resolve_color(config.colors.yellow.as_deref(), theme.warning);
         theme.error = resolve_color(config.colors.red.as_deref(), theme.error);
-        theme.progress = resolve_color(config.colors.cyan.as_deref(), theme.progress);
+        theme.accent = resolve_color(config.colors.cyan.as_deref(), theme.accent);
+
+        theme.progress = resolve_color(
+            config.colors.bright_cyan.as_deref(),
+            resolve_color(config.colors.cyan.as_deref(), theme.progress),
+        );
 
         theme
+    }
+
+    pub(super) fn selected_style(&self) -> Style {
+        Style::default()
+            .fg(self.ansi[ANSI_BRIGHT_WHITE])
+            .bg(self.ansi[ANSI_BLACK])
+            .add_modifier(Modifier::BOLD)
     }
 }
 
@@ -50,7 +103,130 @@ fn parse_hex_color(value: &str) -> Option<Color> {
     Some(Color::Rgb(red, green, blue))
 }
 
+// converts r,g,b value into actual Color value
+const fn rgb(red: u8, green: u8, blue: u8) -> Color {
+    Color::Rgb(red, green, blue)
+}
+
+// the ansi palette for the preset colors
+fn preset_ansi_palette(preset: ThemePreset) -> [Color; 16] {
+    match preset {
+        ThemePreset::Native => std::array::from_fn(|index| Color::Indexed(index as u8)),
+
+        ThemePreset::CatppuccinMocha => [
+            rgb(69, 71, 90),
+            rgb(243, 139, 168),
+            rgb(166, 227, 161),
+            rgb(249, 226, 175),
+            rgb(137, 180, 250),
+            rgb(245, 194, 231),
+            rgb(148, 226, 213),
+            rgb(186, 194, 222),
+            rgb(108, 112, 134),
+            rgb(243, 139, 168),
+            rgb(166, 227, 161),
+            rgb(249, 226, 175),
+            rgb(137, 180, 250),
+            rgb(245, 194, 231),
+            rgb(148, 226, 213),
+            rgb(205, 214, 244),
+        ],
+        ThemePreset::TokyoNightDark => [
+            rgb(26, 27, 38),
+            rgb(247, 118, 142),
+            rgb(158, 206, 106),
+            rgb(224, 175, 104),
+            rgb(122, 162, 247),
+            rgb(187, 154, 247),
+            rgb(125, 207, 255),
+            rgb(169, 177, 214),
+            rgb(86, 95, 137),
+            rgb(247, 118, 142),
+            rgb(158, 206, 106),
+            rgb(224, 175, 104),
+            rgb(122, 162, 247),
+            rgb(187, 154, 247),
+            rgb(125, 207, 255),
+            rgb(192, 202, 245),
+        ],
+        ThemePreset::Everforest => [
+            rgb(45, 53, 59),
+            rgb(230, 126, 128),
+            rgb(167, 192, 128),
+            rgb(219, 188, 127),
+            rgb(127, 187, 179),
+            rgb(214, 153, 182),
+            rgb(131, 192, 146),
+            rgb(211, 198, 170),
+            rgb(122, 132, 120),
+            rgb(230, 126, 128),
+            rgb(167, 192, 128),
+            rgb(219, 188, 127),
+            rgb(127, 187, 179),
+            rgb(214, 153, 182),
+            rgb(131, 192, 146),
+            rgb(211, 198, 170),
+        ],
+        ThemePreset::Dracula => [
+            rgb(40, 42, 54),
+            rgb(255, 85, 85),
+            rgb(80, 250, 123),
+            rgb(241, 250, 140),
+            rgb(189, 147, 249),
+            rgb(255, 121, 198),
+            rgb(139, 233, 253),
+            rgb(248, 248, 242),
+            rgb(98, 114, 164),
+            rgb(255, 85, 85),
+            rgb(80, 250, 123),
+            rgb(241, 250, 140),
+            rgb(189, 147, 249),
+            rgb(255, 121, 198),
+            rgb(139, 233, 253),
+            rgb(248, 248, 242),
+        ],
+        ThemePreset::GruvboxDark => [
+            rgb(40, 40, 40),
+            rgb(204, 36, 29),
+            rgb(152, 151, 26),
+            rgb(215, 153, 33),
+            rgb(69, 133, 136),
+            rgb(177, 98, 134),
+            rgb(104, 157, 106),
+            rgb(168, 153, 132),
+            rgb(146, 131, 116),
+            rgb(251, 73, 52),
+            rgb(184, 187, 38),
+            rgb(250, 189, 47),
+            rgb(131, 165, 152),
+            rgb(211, 134, 155),
+            rgb(142, 192, 124),
+            rgb(235, 219, 178),
+        ],
+        ThemePreset::RosePine => [
+            rgb(38, 35, 58),
+            rgb(235, 111, 146),
+            rgb(49, 116, 143),
+            rgb(246, 193, 119),
+            rgb(156, 207, 216),
+            rgb(196, 167, 231),
+            rgb(156, 207, 216),
+            rgb(224, 222, 244),
+            rgb(110, 106, 134),
+            rgb(235, 111, 146),
+            rgb(49, 116, 143),
+            rgb(246, 193, 119),
+            rgb(156, 207, 216),
+            rgb(196, 167, 231),
+            rgb(156, 207, 216),
+            rgb(224, 222, 244),
+        ],
+    }
+}
+
 fn preset_theme(preset: ThemePreset) -> Theme {
+    let ansi = preset_ansi_palette(preset);
+
     match preset {
         ThemePreset::Native => Theme {
             border: Color::Indexed(8),
@@ -60,6 +236,7 @@ fn preset_theme(preset: ThemePreset) -> Theme {
             warning: Color::Indexed(3),
             error: Color::Indexed(1),
             progress: Color::Indexed(6),
+            ansi,
         },
         ThemePreset::CatppuccinMocha => Theme {
             border: Color::Rgb(108, 112, 134),
@@ -69,6 +246,7 @@ fn preset_theme(preset: ThemePreset) -> Theme {
             warning: Color::Rgb(249, 226, 175),
             error: Color::Rgb(243, 139, 168),
             progress: Color::Rgb(148, 226, 213),
+            ansi,
         },
         ThemePreset::TokyoNightDark => Theme {
             border: Color::Rgb(86, 95, 137),
@@ -78,6 +256,7 @@ fn preset_theme(preset: ThemePreset) -> Theme {
             warning: Color::Rgb(224, 175, 104),
             error: Color::Rgb(247, 118, 142),
             progress: Color::Rgb(122, 162, 247),
+            ansi,
         },
         ThemePreset::Everforest => Theme {
             border: Color::Rgb(122, 132, 120),
@@ -87,6 +266,7 @@ fn preset_theme(preset: ThemePreset) -> Theme {
             warning: Color::Rgb(219, 188, 127),
             error: Color::Rgb(230, 126, 128),
             progress: Color::Rgb(127, 187, 179),
+            ansi,
         },
         ThemePreset::Dracula => Theme {
             border: Color::Rgb(98, 114, 164),
@@ -96,6 +276,7 @@ fn preset_theme(preset: ThemePreset) -> Theme {
             warning: Color::Rgb(241, 250, 140),
             error: Color::Rgb(255, 85, 85),
             progress: Color::Rgb(139, 233, 253),
+            ansi,
         },
         ThemePreset::GruvboxDark => Theme {
             border: Color::Rgb(146, 131, 116),
@@ -105,6 +286,7 @@ fn preset_theme(preset: ThemePreset) -> Theme {
             warning: Color::Rgb(250, 189, 47),
             error: Color::Rgb(251, 73, 52),
             progress: Color::Rgb(131, 165, 152),
+            ansi,
         },
         ThemePreset::RosePine => Theme {
             border: Color::Rgb(110, 106, 134),
@@ -114,6 +296,7 @@ fn preset_theme(preset: ThemePreset) -> Theme {
             warning: Color::Rgb(246, 193, 119),
             error: Color::Rgb(235, 111, 146),
             progress: Color::Rgb(156, 207, 216),
+            ansi,
         },
     }
 }
@@ -208,5 +391,62 @@ mod tests {
 
         assert_eq!(theme.error, Color::Rgb(18, 171, 239));
         assert_eq!(theme.border, Color::Rgb(68, 85, 102));
+    }
+
+    #[test]
+    fn native_theme_exposes_all_terminal_ansi_colors() {
+        let theme = Theme::from_config(&ThemeConfig::default());
+
+        let expected = std::array::from_fn(|index| Color::Indexed(index as u8));
+
+        assert_eq!(theme.ansi, expected);
+    }
+
+    #[test]
+    fn custom_colors_override_all_ansi_palette_slots() {
+        let mut config = ThemeConfig::default();
+
+        config.colors.black = Some(String::from("#010203"));
+        config.colors.red = Some(String::from("#111213"));
+        config.colors.green = Some(String::from("#212223"));
+        config.colors.yellow = Some(String::from("#313233"));
+        config.colors.blue = Some(String::from("#414243"));
+        config.colors.magenta = Some(String::from("#515253"));
+        config.colors.cyan = Some(String::from("#616263"));
+        config.colors.white = Some(String::from("#717273"));
+        config.colors.bright_black = Some(String::from("#818283"));
+        config.colors.bright_red = Some(String::from("#919293"));
+        config.colors.bright_green = Some(String::from("#A1A2A3"));
+        config.colors.bright_yellow = Some(String::from("#B1B2B3"));
+        config.colors.bright_blue = Some(String::from("#C1C2C3"));
+        config.colors.bright_magenta = Some(String::from("#D1D2D3"));
+        config.colors.bright_cyan = Some(String::from("#E1E2E3"));
+        config.colors.bright_white = Some(String::from("#F1F2F3"));
+
+        let theme = Theme::from_config(&config);
+
+        assert_eq!(
+            theme.ansi,
+            [
+                Color::Rgb(1, 2, 3),
+                Color::Rgb(17, 18, 19),
+                Color::Rgb(33, 34, 35),
+                Color::Rgb(49, 50, 51),
+                Color::Rgb(65, 66, 67),
+                Color::Rgb(81, 82, 83),
+                Color::Rgb(97, 98, 99),
+                Color::Rgb(113, 114, 115),
+                Color::Rgb(129, 130, 131),
+                Color::Rgb(145, 146, 147),
+                Color::Rgb(161, 162, 163),
+                Color::Rgb(177, 178, 179),
+                Color::Rgb(193, 194, 195),
+                Color::Rgb(209, 210, 211),
+                Color::Rgb(225, 226, 227),
+                Color::Rgb(241, 242, 243),
+            ]
+        );
+
+        assert_eq!(theme.progress, Color::Rgb(225, 226, 227));
     }
 }

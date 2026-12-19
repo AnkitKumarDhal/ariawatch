@@ -1,7 +1,7 @@
 use crate::{
     app_state::AppState,
     domain::status::Status,
-    ui::{Theme, formatting::format_bytes},
+    ui::{Theme, formatting::format_bytes, theme::ANSI_BRIGHT_GREEN},
 };
 use ratatui::{
     Frame,
@@ -72,7 +72,8 @@ pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, state: &AppState, theme: &
             };
 
             let status_style = match download.status {
-                Status::Active | Status::Seeding => Style::default().fg(theme.success),
+                Status::Active => Style::default().fg(theme.success),
+                Status::Seeding => Style::default().fg(theme.ansi[ANSI_BRIGHT_GREEN]),
                 Status::Waiting => Style::default().fg(theme.warning),
                 Status::Error => Style::default().fg(theme.error),
                 Status::Paused | Status::Complete | Status::Removed => {
@@ -89,7 +90,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, state: &AppState, theme: &
             ]);
 
             if is_selected {
-                row.style(Style::default().add_modifier(Modifier::REVERSED | Modifier::BOLD))
+                row.style(theme.selected_style())
             } else {
                 row
             }

@@ -6,6 +6,7 @@ use crate::{
     ui::{
         Theme, TorrentPreparation, TorrentPreparationSource, TorrentSelection,
         formatting::{format_bytes, format_duration},
+        theme::{ANSI_BRIGHT_BLUE, ANSI_BRIGHT_RED, ANSI_BRIGHT_YELLOW},
     },
 };
 use ratatui::{
@@ -55,7 +56,7 @@ pub(super) fn draw_exit_dialog(frame: &mut Frame<'_>, selected: usize, theme: &T
         };
 
         let style = if selected == index {
-            Style::default().add_modifier(Modifier::REVERSED | Modifier::BOLD)
+            theme.selected_style()
         } else {
             Style::default()
         };
@@ -144,11 +145,11 @@ pub(super) fn draw_remove_dialog(
         Line::from(""),
         Line::from(Span::styled(
             warning,
-            Style::default().fg(if delete_files {
-                theme.error
+            Style::default().fg(theme.ansi[if delete_files {
+                ANSI_BRIGHT_RED
             } else {
-                theme.warning
-            }),
+                ANSI_BRIGHT_YELLOW
+            }]),
         )),
         Line::from(""),
         Line::from("Enter / Y: confirm    Esc / N: cancel"),
@@ -236,11 +237,7 @@ pub(super) fn draw_history_dialog(
                 ]);
 
                 if index == selected_index {
-                    row.style(
-                        Style::default()
-                            .fg(theme.accent)
-                            .add_modifier(Modifier::REVERSED | Modifier::BOLD),
-                    )
+                    row.style(theme.selected_style())
                 } else {
                     row
                 }
@@ -312,7 +309,7 @@ pub(super) fn draw_torrent_selection_dialog(
         .split(inner);
 
     let summary = Paragraph::new(format!("Torrent GID: {}", selection.gid()))
-        .style(Style::default().fg(theme.muted));
+        .style(Style::default().fg(theme.ansi[ANSI_BRIGHT_BLUE]));
     frame.render_widget(summary, sections[0]);
 
     let visible_rows = sections[1].height.saturating_sub(1).max(1) as usize;
@@ -337,11 +334,7 @@ pub(super) fn draw_torrent_selection_dialog(
             ]);
 
             if index == selection.cursor() {
-                row.style(
-                    Style::default()
-                        .fg(theme.accent)
-                        .add_modifier(Modifier::REVERSED | Modifier::BOLD),
-                )
+                row.style(theme.selected_style())
             } else {
                 row
             }
@@ -526,11 +519,7 @@ pub(super) fn draw_download_files_dialog(
             ]);
 
             if index == selected_index {
-                row.style(
-                    Style::default()
-                        .fg(theme.accent)
-                        .add_modifier(Modifier::REVERSED | Modifier::BOLD),
-                )
+                row.style(theme.selected_style())
             } else {
                 row
             }

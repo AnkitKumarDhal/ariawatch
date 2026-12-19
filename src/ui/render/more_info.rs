@@ -4,6 +4,7 @@ use crate::{
     ui::{
         Theme,
         formatting::{format_bytes, format_duration},
+        theme::{ANSI_BLUE, ANSI_BRIGHT_MAGENTA, ANSI_MAGENTA, ANSI_WHITE},
     },
 };
 use ratatui::{
@@ -84,8 +85,14 @@ pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, state: &AppState, theme: &
                     format_bytes(download.speed),
                     upload_speed
                 )),
-                Line::from(format!("Uploaded: {}", uploaded)),
-                Line::from(format!("Seeders: {}  |  Peers: {}", seeders, peers)),
+                Line::from(Span::styled(
+                    format!("Uploaded: {}", uploaded),
+                    Style::default().fg(theme.ansi[ANSI_MAGENTA]),
+                )),
+                Line::from(Span::styled(
+                    format!("Seeders: {}  |  Peers: {}", seeders, peers),
+                    Style::default().fg(theme.ansi[ANSI_BRIGHT_MAGENTA]),
+                )),
             ]);
         } else {
             details.push(Line::from(format!(
@@ -99,9 +106,12 @@ pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, state: &AppState, theme: &
                 "Destination: {}",
                 download.directory.as_deref().unwrap_or("N/A")
             )),
-            Line::from(format!(
-                "Source URI: {}",
-                download.source_url.as_deref().unwrap_or("N/A")
+            Line::from(Span::styled(
+                format!(
+                    "Source URI: {}",
+                    download.source_url.as_deref().unwrap_or("N/A")
+                ),
+                Style::default().fg(theme.ansi[ANSI_BLUE]),
             )),
         ]);
 
@@ -113,7 +123,10 @@ pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, state: &AppState, theme: &
             details.push(Line::from(format!("Error: {error}")));
         }
 
-        frame.render_widget(Paragraph::new(details), details_sections[0]);
+        frame.render_widget(
+            Paragraph::new(details).style(Style::default().fg(theme.ansi[ANSI_WHITE])),
+            details_sections[0],
+        );
 
         let progress = download.percentage_downloaded();
         let ratio = progress.unwrap_or(0.0).clamp(0.0, 100.0) / 100.0;
