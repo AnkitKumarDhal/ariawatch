@@ -16,7 +16,8 @@ use ratatui::{
     text::{Line, Span},
     widgets::{Block, Borders, Cell, Clear, Paragraph, Row, Table, Wrap},
 };
-use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
+use ratatui_textarea::TextArea;
+use unicode_width::UnicodeWidthStr;
 
 // layout of the central box that shows the quit options
 fn centered_rect(percent_x: u16, percent_y: u16, area: Rect) -> Rect {
@@ -55,36 +56,6 @@ fn centered_rect_with_height(percent_x: u16, height: u16, area: Rect) -> Rect {
         width,
         height,
     )
-}
-
-// adds ellipsis to the beginning when the URI is too long
-fn visible_input(input: &str, max_width: usize) -> String {
-    if UnicodeWidthStr::width(input) <= max_width {
-        return input.to_owned();
-    }
-
-    if max_width == 0 {
-        return String::new();
-    }
-
-    let target_width = max_width - 1;
-    let mut suffix = Vec::new();
-    let mut width = 0;
-
-    for character in input.chars().rev() {
-        let character_width = UnicodeWidthChar::width(character).unwrap_or(0);
-
-        if width + character_width > target_width {
-            break;
-        }
-
-        suffix.push(character);
-        width += character_width;
-    }
-
-    let mut visible = String::from("…");
-    visible.extend(suffix.into_iter().rev());
-    visible
 }
 
 // this just draws the thing above
@@ -165,7 +136,7 @@ pub(super) fn draw_exit_dialog(frame: &mut Frame<'_>, selected: usize, theme: &T
 }
 
 // this draws the add download dialog
-pub(super) fn draw_add_dialog(frame: &mut Frame<'_>, input: &str, theme: &Theme) {
+pub(super) fn draw_add_dialog(frame: &mut Frame<'_>, input: &TextArea<'_>, theme: &Theme) {
     let prompt = "URL, magnet URI, local .torrent path, or plain-text link file";
 
     let dialog_width = (u32::from(frame.area().width) * 65 / 100) as u16;
@@ -223,11 +194,13 @@ pub(super) fn draw_add_dialog(frame: &mut Frame<'_>, input: &str, theme: &Theme)
     let input_inner = input_block.inner(input_area);
     frame.render_widget(input_block, input_area);
 
-    let input_width = usize::from(input_inner.width).saturating_sub(3);
-    let displayed_input = visible_input(input, input_width);
+    let input_inner_columns = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([Constraint::Length(2), Constraint::Max(0)])
+        .split(input_inner);
 
-    let input_widget = Paragraph::new(format!("> {displayed_input}_")).alignment(Alignment::Left);
-    frame.render_widget(input_widget, input_inner);
+    frame.render_widget(Paragraph::new("› "), input_inner_columns[0]);
+    frame.render_widget(input, input_inner_columns[1]);
 
     let instructions = Paragraph::new("Enter: add    Esc: cancel")
         .alignment(Alignment::Center)
@@ -672,33 +645,4 @@ pub(super) fn draw_download_files_dialog(
             .style(Style::default().fg(theme.muted)),
         sections[1],
     );
-}
-
-#[cfg(test)]
-mod tests {
-    use super::visible_input;
-    use unicode_width::UnicodeWidthStr;
-
-    #[test]
-    fn keeps_input_that_fits() {
-        assert_eq!(visible_input("ariawatch", 9), "ariawatch");
-    }
-
-    #[test]
-    fn keeps_the_end_of_long_input_visible() {
-        assert_eq!(visible_input("abcdefgh", 4), "…fgh");
-    }
-
-    #[test]
-    fn respects_unicode_display_width() {
-        let result = visible_input("ab界de", 4);
-
-        assert!(UnicodeWidthStr::width(result.as_str()) <= 4);
-        assert_eq!(result, "…de");
-    }
-
-    #[test]
-    fn handles_zero_width() {
-        assert_eq!(visible_input("ariawatch", 0), "");
-    }
 }

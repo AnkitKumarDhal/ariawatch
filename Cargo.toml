@@ -24,6 +24,7 @@ getrandom = "0.3.4"
 interprocess = "2.4.7"
 dirs = "7.0.0"
 unicode-width = "0.2.2"
+ratatui-textarea = "0.9.4"
 
 [target.'cfg(windows)'.dependencies]
 widestring = "1"

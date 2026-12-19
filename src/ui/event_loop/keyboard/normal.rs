@@ -8,6 +8,8 @@ use crate::{
     ui::{ExitChoice, PendingRemoval},
 };
 use crossterm::event::{KeyCode, KeyEvent};
+use ratatui::style::Style;
+use ratatui_textarea::TextArea;
 
 pub(super) fn handle(
     key: KeyEvent,
@@ -28,7 +30,9 @@ pub(super) fn handle(
         }
 
         KeyCode::Char('a') => {
-            ui.add_input = Some(String::new());
+            let mut input = TextArea::default();
+            input.set_cursor_line_style(Style::default());
+            ui.add_input = Some(input);
             ui.redraw_needed = true;
         }
 

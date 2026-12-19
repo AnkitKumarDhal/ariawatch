@@ -217,7 +217,7 @@ pub(super) fn run(
                             managed_mode,
                             show_exit_dialog: ui.show_exit_dialog,
                             selected_exit_option: ui.selected_exit_option,
-                            add_input: ui.add_input.as_deref(),
+                            add_input: ui.add_input.as_ref(),
                             pending_removal: ui.pending_removal.as_ref(),
                             history_entries: ui.history_view.as_deref(),
                             history_selection: ui.history_selection,
@@ -261,7 +261,18 @@ pub(super) fn run(
 
                 Event::Paste(text) => {
                     if let Some(input) = ui.add_input.as_mut() {
-                        input.push_str(&text);
+                        let pasted = text
+                            .chars()
+                            .map(|character| {
+                                if matches!(character, '\r' | '\n') {
+                                    ' '
+                                } else {
+                                    character
+                                }
+                            })
+                            .collect::<String>();
+
+                        input.insert_str(pasted);
                         ui.redraw_needed = true;
                     }
                 }

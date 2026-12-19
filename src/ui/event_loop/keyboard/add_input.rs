@@ -82,7 +82,13 @@ pub(super) fn handle(
 ) {
     match key.code {
         KeyCode::Enter => {
-            let value = normalize_input(ui.add_input.as_deref().unwrap_or_default()).to_owned();
+            let value = normalize_input(
+                ui.add_input
+                    .as_ref()
+                    .map(|input| input.lines()[0].as_str())
+                    .unwrap_or_default(),
+            )
+            .to_owned();
 
             if value.is_empty() {
                 ui.status_message =
@@ -144,23 +150,14 @@ pub(super) fn handle(
             ui.redraw_needed = true;
         }
 
-        KeyCode::Backspace => {
+        KeyCode::Char('m') if key.modifiers.contains(KeyModifiers::CONTROL) => {}
+
+        _ => {
             if let Some(input) = ui.add_input.as_mut() {
-                input.pop();
+                input.input(key);
+                ui.redraw_needed = true;
             }
-
-            ui.redraw_needed = true;
         }
-
-        KeyCode::Char(character) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
-            if let Some(input) = ui.add_input.as_mut() {
-                input.push(character);
-            }
-
-            ui.redraw_needed = true;
-        }
-
-        _ => {}
     }
 }
 

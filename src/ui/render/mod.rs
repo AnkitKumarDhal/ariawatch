@@ -18,6 +18,7 @@ use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout},
 };
+use ratatui_textarea::TextArea;
 
 pub(super) struct DrawContext<'a> {
     pub(super) state: &'a AppState,
@@ -25,7 +26,7 @@ pub(super) struct DrawContext<'a> {
     pub(super) managed_mode: bool,
     pub(super) show_exit_dialog: bool,
     pub(super) selected_exit_option: usize,
-    pub(super) add_input: Option<&'a str>,
+    pub(super) add_input: Option<&'a TextArea<'static>>,
     pub(super) pending_removal: Option<&'a PendingRemoval>,
     pub(super) history_entries: Option<&'a [HistoryEntry]>,
     pub(super) history_selection: usize,
