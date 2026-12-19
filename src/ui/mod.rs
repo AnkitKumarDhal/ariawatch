@@ -3,9 +3,11 @@ mod dialogs;
 mod event_loop;
 mod formatting;
 mod render;
+mod theme;
+
 use crate::{
-    app_state::AppState, aria2::TorrentFile, backend::DownloadBackend, domain::status::Status,
-    history::HistoryStore, monitor::MonitorUpdate,
+    app_state::AppState, aria2::TorrentFile, backend::DownloadBackend, config::ThemeConfig,
+    domain::status::Status, history::HistoryStore, monitor::MonitorUpdate,
 };
 use crossterm::{
     execute,
@@ -17,6 +19,7 @@ use std::{
     sync::{Arc, mpsc::Receiver},
     time::{Duration, Instant},
 };
+use theme::Theme;
 
 // this is for the choice of how to exit the applciation
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -222,7 +225,10 @@ pub fn run(
     managed_mode: bool,
     back: &Arc<dyn DownloadBackend>,
     history: &mut HistoryStore,
+    theme_config: ThemeConfig,
 ) -> Result<ExitChoice, String> {
+    let theme = Theme::from_config(&theme_config);
+
     enable_raw_mode().map_err(|error| format!("Could not enable raw mode: {error}"))?;
 
     let mut stdout = io::stdout();
@@ -250,6 +256,7 @@ pub fn run(
         managed_mode,
         back,
         history,
+        &theme,
     );
 
     let cursor_result = terminal

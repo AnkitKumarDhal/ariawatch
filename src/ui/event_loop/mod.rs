@@ -1,6 +1,7 @@
 use super::{
     ExitChoice,
     render::{DrawContext, draw},
+    theme::Theme,
 };
 use crate::{
     app_state::AppState,
@@ -44,6 +45,7 @@ pub(super) fn run(
     managed_mode: bool,
     backend: &Arc<dyn DownloadBackend>,
     history: &mut HistoryStore,
+    theme: &Theme,
 ) -> Result<ExitChoice, String> {
     let mut ui = LoopState::new();
     let torrent_worker = TorrentWorker::start(Arc::clone(backend))?;
@@ -223,6 +225,7 @@ pub(super) fn run(
                             torrent_preparation: ui.pending_torrent_preparation.as_ref(),
                             show_file_list: ui.show_file_list,
                             file_list_selection: ui.file_list_selection,
+                            theme,
                         },
                     )
                 })

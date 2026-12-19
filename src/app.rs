@@ -2,7 +2,7 @@
 use crate::{
     app_state::AppState,
     backend,
-    config::{RuntimeConfig, RuntimeMode},
+    config::{RuntimeConfig, RuntimeMode, persistence},
     controller,
     history::HistoryStore,
     logging,
@@ -33,6 +33,7 @@ pub fn run(config: RuntimeConfig) -> Result<(), String> {
 
     // this is the connection to the database
     let paths = AppPaths::discover()?;
+    let theme_config = persistence::load_or_create(&paths.config_file())?.theme;
     let history_path = match &config.mode {
         RuntimeMode::Managed => paths.database_file(),
         RuntimeMode::External(external) => paths.external_database_file(&external.rpc_url),
@@ -80,7 +81,14 @@ pub fn run(config: RuntimeConfig) -> Result<(), String> {
     println!("Tracked downloads: {}", state.download_count());
 
     let updates = backend.start_monitor(state.active_gids())?;
-    let exit_choice = ui::run(state, updates, managed_mode, &backend, &mut history)?;
+    let exit_choice = ui::run(
+        state,
+        updates,
+        managed_mode,
+        &backend,
+        &mut history,
+        theme_config,
+    )?;
     if should_stop_controller(managed_mode, exit_choice) {
         controller::stop(&paths)?;
     }

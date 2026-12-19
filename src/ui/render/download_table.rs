@@ -1,4 +1,8 @@
-use crate::{app_state::AppState, domain::status::Status, ui::formatting::format_bytes};
+use crate::{
+    app_state::AppState,
+    domain::status::Status,
+    ui::{Theme, formatting::format_bytes},
+};
 use ratatui::{
     Frame,
     layout::{Constraint, Rect},
@@ -6,9 +10,12 @@ use ratatui::{
     widgets::{Block, Borders, Cell, Row, Table},
 };
 
-pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
-    let table_header = Row::new(["  Name", "Status", "Progress", "Speed", "Remaining"])
-        .style(Style::default().add_modifier(Modifier::BOLD));
+pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, state: &AppState, theme: &Theme) {
+    let table_header = Row::new(["  Name", "Status", "Progress", "Speed", "Remaining"]).style(
+        Style::default()
+            .fg(theme.accent)
+            .add_modifier(Modifier::BOLD),
+    );
 
     let selected_download = state.selected_download();
     let selected_gid = selected_download.map(|download| download.gid.as_str());
@@ -64,9 +71,18 @@ pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
                 format!("  {download_name}")
             };
 
+            let status_style = match download.status {
+                Status::Active | Status::Seeding => Style::default().fg(theme.success),
+                Status::Waiting => Style::default().fg(theme.warning),
+                Status::Error => Style::default().fg(theme.error),
+                Status::Paused | Status::Complete | Status::Removed => {
+                    Style::default().fg(theme.muted)
+                }
+            };
+
             let row = Row::new(vec![
                 Cell::from(name),
-                Cell::from(download.status.label()),
+                Cell::from(download.status.label()).style(status_style),
                 Cell::from(progress),
                 Cell::from(speed),
                 Cell::from(remaining),
@@ -94,7 +110,13 @@ pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     .block(
         Block::default()
             .borders(Borders::ALL)
-            .title(format!(" Downloads ({}) ", state.download_count())),
+            .border_style(Style::default().fg(theme.border))
+            .title(format!(" Downloads ({}) ", state.download_count()))
+            .title_style(
+                Style::default()
+                    .fg(theme.accent)
+                    .add_modifier(Modifier::BOLD),
+            ),
     );
 
     frame.render_widget(table, area);

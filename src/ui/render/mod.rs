@@ -12,7 +12,7 @@ use super::{
 use crate::{
     app_state::AppState,
     history::HistoryEntry,
-    ui::{TorrentPreparation, TorrentSelection, dialogs::draw_download_files_dialog},
+    ui::{Theme, TorrentPreparation, TorrentSelection, dialogs::draw_download_files_dialog},
 };
 use ratatui::{
     Frame,
@@ -33,6 +33,7 @@ pub(super) struct DrawContext<'a> {
     pub(super) torrent_preparation: Option<&'a TorrentPreparation>,
     pub(super) show_file_list: bool,
     pub(super) file_list_selection: usize,
+    pub(super) theme: &'a Theme,
 }
 
 // public function to draw the TUI
@@ -51,6 +52,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, context: DrawContext<'_>) {
         torrent_preparation,
         show_file_list,
         file_list_selection,
+        theme,
     } = context;
 
     // different heights for torrent and normal DDLs
@@ -74,13 +76,20 @@ pub(super) fn draw(frame: &mut Frame<'_>, context: DrawContext<'_>) {
         ])
         .split(frame.area());
 
-    header::draw(frame, sections[0]); // Header content
-    download_table::draw(frame, sections[1], state); // Download table content
+    header::draw(frame, sections[0], theme); // Header content
+    download_table::draw(frame, sections[1], state, theme); // Download table content
 
     // now comes the "more info" box on the download
     // the reason i call it the "more info" box is because i have no clue what its actually called :3
-    more_info::draw(frame, sections[2], state);
-    footer::draw(frame, sections[3], state, status_message, managed_mode); // Footer content
+    more_info::draw(frame, sections[2], state, theme);
+    footer::draw(
+        frame,
+        sections[3],
+        state,
+        status_message,
+        managed_mode,
+        theme,
+    ); // Footer content
 
     if show_exit_dialog {
         draw_exit_dialog(frame, selected_exit_option);

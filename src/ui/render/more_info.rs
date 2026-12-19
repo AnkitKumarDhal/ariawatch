@@ -1,23 +1,35 @@
 use crate::{
     app_state::AppState,
     domain::status::Status,
-    ui::formatting::{format_bytes, format_duration},
+    ui::{
+        Theme,
+        formatting::{format_bytes, format_duration},
+    },
 };
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
+    style::{Modifier, Style},
     text::Line,
     widgets::{Block, Borders, Gauge, Paragraph},
 };
 
-pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
+pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, state: &AppState, theme: &Theme) {
     let selected_download = state.selected_download();
 
     let details_title = selected_download
         .map(|download| format!(" Selected download: {} ", download.name))
         .unwrap_or_else(|| String::from(" Selected download "));
 
-    let details_block = Block::default().borders(Borders::ALL).title(details_title);
+    let details_block = Block::default()
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(theme.border))
+        .title(details_title)
+        .title_style(
+            Style::default()
+                .fg(theme.accent)
+                .add_modifier(Modifier::BOLD),
+        );
 
     let details_inner = details_block.inner(area);
     frame.render_widget(details_block, area);
@@ -109,7 +121,10 @@ pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
             .map(|percent| format!("{percent:.1}%"))
             .unwrap_or_else(|| String::from("N/A"));
 
-        let gauge = Gauge::default().ratio(ratio).label(label);
+        let gauge = Gauge::default()
+            .gauge_style(Style::default().fg(theme.progress))
+            .ratio(ratio)
+            .label(label);
         frame.render_widget(gauge, details_sections[1]);
     } else {
         frame.render_widget(
