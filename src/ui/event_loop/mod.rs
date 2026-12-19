@@ -30,6 +30,10 @@ mod state;
 mod torrent_worker;
 use state::LoopState;
 
+fn normalize_pasted_text(text: &str) -> String {
+    text.replace("\r\n", " ").replace(['\r', '\n'], " ")
+}
+
 // this is to just club the torrent and link file workers, to reduce the number of arguments in the
 // handle_key function
 pub(super) struct EventWorkers<'a> {
@@ -261,18 +265,7 @@ pub(super) fn run(
 
                 Event::Paste(text) => {
                     if let Some(input) = ui.add_input.as_mut() {
-                        let pasted = text
-                            .chars()
-                            .map(|character| {
-                                if matches!(character, '\r' | '\n') {
-                                    ' '
-                                } else {
-                                    character
-                                }
-                            })
-                            .collect::<String>();
-
-                        input.insert_str(pasted);
+                        input.insert_str(normalize_pasted_text(&text));
                         ui.redraw_needed = true;
                     }
                 }
@@ -280,5 +273,47 @@ pub(super) fn run(
                 _ => {}
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::normalize_pasted_text;
+
+    #[test]
+    fn preserves_single_line_input() {
+        assert_eq!(
+            normalize_pasted_text("https://example.com/file.zip"),
+            "https://example.com/file.zip"
+        );
+    }
+
+    #[test]
+    fn converts_windows_line_endings_to_single_spaces() {
+        assert_eq!(
+            normalize_pasted_text("first\r\nsecond\r\nthird"),
+            "first second third"
+        );
+    }
+
+    #[test]
+    fn converts_unix_line_endings_to_spaces() {
+        assert_eq!(
+            normalize_pasted_text("first\nsecond\nthird"),
+            "first second third"
+        );
+    }
+
+    #[test]
+    fn handles_mixed_line_endings() {
+        assert_eq!(
+            normalize_pasted_text("first\r\nsecond\nthird\rfourth"),
+            "first second third fourth"
+        );
+    }
+
+    #[test]
+    fn handles_empty_input() {
+        assert_eq!(normalize_pasted_text(""), "");
     }
 }
