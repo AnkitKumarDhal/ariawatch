@@ -14,7 +14,7 @@ use ratatui::{
     layout::{Alignment, Constraint, Direction, Layout, Rect},
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, Cell, Clear, Paragraph, Row, Table},
+    widgets::{Block, Borders, Cell, Clear, Paragraph, Row, Table, Wrap},
 };
 
 // layout of the central box that shows the quit options
@@ -43,16 +43,47 @@ fn centered_rect(percent_x: u16, percent_y: u16, area: Rect) -> Rect {
     horizontal[1]
 }
 
+fn centered_rect_with_height(percent_x: u16, height: u16, area: Rect) -> Rect {
+    let width = (u32::from(area.width) * u32::from(percent_x) / 100) as u16;
+    let height = height.min(area.height);
+
+    Rect::new(
+        area.x + area.width.saturating_sub(width) / 2,
+        area.y + area.height.saturating_sub(height) / 2,
+        width,
+        height,
+    )
+}
+
 // this just draws the thing above
 pub(super) fn draw_exit_dialog(frame: &mut Frame<'_>, selected: usize, theme: &Theme) {
-    let area = centered_rect(40, 20, frame.area());
+    //responsive layout
+    let narrow = frame.area().width < 120;
+
+    // auto height calculation
+    let dialog_width = (u32::from(frame.area().width) * 40 / 100) as u16;
+    let content_width = usize::from(dialog_width.saturating_sub(2)).max(1);
+
+    let prompt_lines = "What should happen to your downloads?"
+        .len()
+        .div_ceil(content_width);
+
+    let option_lines = if narrow { 3 } else { 1 };
+    let content_lines = 1 + prompt_lines + 1 + option_lines;
+    let dialog_height = (content_lines + 3) as u16;
+
+    let area = centered_rect_with_height(40, dialog_height, frame.area());
     frame.render_widget(Clear, area);
 
+    let option_label_width = "[C / Esc] Cancel".len();
+
     let option = |label: &str, index: usize| {
-        let text = if selected == index {
-            format!("› {label}")
+        let marker = if selected == index { "›" } else { " " };
+
+        let label = if narrow {
+            format!("{label:<width$}", width = option_label_width)
         } else {
-            format!("  {label}")
+            label.to_owned()
         };
 
         let style = if selected == index {
@@ -61,30 +92,42 @@ pub(super) fn draw_exit_dialog(frame: &mut Frame<'_>, selected: usize, theme: &T
             Style::default()
         };
 
-        Span::styled(text, style)
+        Span::styled(format!("{marker} {label}"), style)
     };
 
-    let dialog = Paragraph::new(vec![
+    let mut lines = vec![
         Line::from(""),
         Line::from("What should happen to your downloads?"),
         Line::from(""),
-        Line::from(vec![
+    ];
+
+    if narrow {
+        lines.extend([
+            Line::from(vec![option("[L] Leave", 0)]),
+            Line::from(vec![option("[S] Stop aria2", 1)]),
+            Line::from(vec![option("[C / Esc] Cancel", 2)]),
+        ]);
+    } else {
+        lines.push(Line::from(vec![
             option("[L] Leave", 0),
             Span::raw("   "),
             option("[S] Stop aria2", 1),
             Span::raw("   "),
             option("[C / Esc] Cancel", 2),
-        ]),
-    ])
-    .alignment(Alignment::Center)
-    .block(
-        Block::default()
-            .borders(Borders::ALL)
-            .border_style(Style::default().fg(theme.border))
-            .title(" Exit AriaWatch ")
-            .title_alignment(Alignment::Center)
-            .title_style(Style::default().fg(theme.accent)),
-    );
+        ]));
+    }
+
+    let dialog = Paragraph::new(lines)
+        .alignment(Alignment::Center)
+        .wrap(Wrap { trim: true })
+        .block(
+            Block::default()
+                .borders(Borders::ALL)
+                .border_style(Style::default().fg(theme.border))
+                .title(" Exit AriaWatch ")
+                .title_alignment(Alignment::Center)
+                .title_style(Style::default().fg(theme.accent)),
+        );
 
     frame.render_widget(dialog, area);
 }
@@ -155,6 +198,7 @@ pub(super) fn draw_remove_dialog(
         Line::from("Enter / Y: confirm    Esc / N: cancel"),
     ])
     .alignment(Alignment::Center)
+    .wrap(Wrap { trim: true })
     .block(
         Block::default()
             .borders(Borders::ALL)
