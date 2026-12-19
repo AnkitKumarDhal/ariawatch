@@ -92,11 +92,11 @@ pub(super) fn draw(frame: &mut Frame<'_>, context: DrawContext<'_>) {
     ); // Footer content
 
     if show_exit_dialog {
-        draw_exit_dialog(frame, selected_exit_option);
+        draw_exit_dialog(frame, selected_exit_option, theme);
     }
 
     if let Some(input) = add_input {
-        draw_add_dialog(frame, input);
+        draw_add_dialog(frame, input, theme);
     }
 
     if let Some(pending) = pending_removal {

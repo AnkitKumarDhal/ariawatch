@@ -4,7 +4,7 @@ use crate::{
     domain::download::Download,
     history::HistoryEntry,
     ui::{
-        TorrentPreparation, TorrentPreparationSource, TorrentSelection,
+        Theme, TorrentPreparation, TorrentPreparationSource, TorrentSelection,
         formatting::{format_bytes, format_duration},
     },
 };
@@ -43,7 +43,7 @@ fn centered_rect(percent_x: u16, percent_y: u16, area: Rect) -> Rect {
 }
 
 // this just draws the thing above
-pub(super) fn draw_exit_dialog(frame: &mut Frame<'_>, selected: usize) {
+pub(super) fn draw_exit_dialog(frame: &mut Frame<'_>, selected: usize, theme: &Theme) {
     let area = centered_rect(40, 20, frame.area());
     frame.render_widget(Clear, area);
 
@@ -79,19 +79,22 @@ pub(super) fn draw_exit_dialog(frame: &mut Frame<'_>, selected: usize) {
     .block(
         Block::default()
             .borders(Borders::ALL)
+            .border_style(Style::default().fg(theme.border))
             .title(" Exit AriaWatch ")
-            .title_alignment(Alignment::Center),
+            .title_alignment(Alignment::Center)
+            .title_style(Style::default().fg(theme.accent)),
     );
 
     frame.render_widget(dialog, area);
 }
 
 // this draws the add download dialog
-pub(super) fn draw_add_dialog(frame: &mut Frame<'_>, input: &str) {
+pub(super) fn draw_add_dialog(frame: &mut Frame<'_>, input: &str, theme: &Theme) {
     let area = centered_rect(65, 25, frame.area());
     frame.render_widget(Clear, area);
 
     let dialog = Paragraph::new(vec![
+        Line::from(""),
         Line::from("URL, magnet URI, local .torrent path, or plain-text link file"),
         Line::from(""),
         Line::from(format!("> {input}_")),
@@ -102,8 +105,10 @@ pub(super) fn draw_add_dialog(frame: &mut Frame<'_>, input: &str) {
     .block(
         Block::default()
             .borders(Borders::ALL)
+            .border_style(Style::default().fg(theme.border))
             .title(" Add Download ")
-            .title_alignment(Alignment::Center),
+            .title_alignment(Alignment::Center)
+            .title_style(Style::default().fg(theme.accent)),
     );
 
     frame.render_widget(dialog, area);
