@@ -196,7 +196,7 @@ pub(super) fn draw_add_dialog(frame: &mut Frame<'_>, input: &TextArea<'_>, theme
 
     let input_inner_columns = Layout::default()
         .direction(Direction::Horizontal)
-        .constraints([Constraint::Length(2), Constraint::Max(0)])
+        .constraints([Constraint::Length(2), Constraint::Min(0)])
         .split(input_inner);
 
     frame.render_widget(Paragraph::new("› "), input_inner_columns[0]);
