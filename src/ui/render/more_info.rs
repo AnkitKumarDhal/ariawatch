@@ -14,6 +14,46 @@ use ratatui::{
     text::{Line, Span},
     widgets::{Block, Borders, Gauge, Paragraph},
 };
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
+
+// for truncating the name
+fn truncate_to_width(value: &str, max_width: usize) -> String {
+    if UnicodeWidthStr::width(value) <= max_width {
+        return value.to_owned();
+    }
+
+    if max_width == 0 {
+        return String::new();
+    }
+
+    let target_width = max_width - 1;
+    let mut result = String::new();
+    let mut width = 0;
+
+    for character in value.chars() {
+        let character_width = UnicodeWidthChar::width(character).unwrap_or(0);
+
+        if width + character_width > target_width {
+            break;
+        }
+
+        result.push(character);
+        width += character_width;
+    }
+
+    result.push('…');
+    result
+}
+
+fn detail_line(label: &str, value: &str, content_width: usize) -> String {
+    format!(
+        "{label}{}",
+        truncate_to_width(
+            value,
+            content_width.saturating_sub(UnicodeWidthStr::width(label))
+        )
+    )
+}
 
 pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, state: &AppState, theme: &Theme) {
     let selected_download = state.selected_download();
@@ -41,6 +81,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, state: &AppState, theme: &
         .split(details_inner);
 
     if let Some(download) = selected_download {
+        let content_width = usize::from(details_sections[0].width);
         let eta = if download.status == Status::Seeding {
             String::from("-")
         } else {
@@ -102,14 +143,16 @@ pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, state: &AppState, theme: &
         }
 
         details.extend([
-            Line::from(format!(
-                "Destination: {}",
-                download.directory.as_deref().unwrap_or("N/A")
+            Line::from(detail_line(
+                "Destination: ",
+                download.directory.as_deref().unwrap_or("N/A"),
+                content_width,
             )),
             Line::from(Span::styled(
-                format!(
-                    "Source URI: {}",
-                    download.source_url.as_deref().unwrap_or("N/A")
+                detail_line(
+                    "Source URI: ",
+                    download.source_url.as_deref().unwrap_or("N/A"),
+                    content_width,
                 ),
                 Style::default().fg(theme.ansi[ANSI_BLUE]),
             )),
@@ -120,7 +163,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, state: &AppState, theme: &
             .as_deref()
             .filter(|message| !message.trim().is_empty())
         {
-            details.push(Line::from(format!("Error: {error}")));
+            details.push(Line::from(detail_line("Error: ", error, content_width)));
         }
 
         frame.render_widget(
@@ -147,5 +190,34 @@ pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, state: &AppState, theme: &
             )),
             details_sections[0],
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::truncate_to_width;
+    use unicode_width::UnicodeWidthStr;
+
+    #[test]
+    fn keeps_text_that_fits() {
+        assert_eq!(truncate_to_width("ariawatch", 9), "ariawatch");
+    }
+
+    #[test]
+    fn truncates_long_text_with_ellipsis() {
+        assert_eq!(truncate_to_width("abcdefgh", 4), "abc…");
+    }
+
+    #[test]
+    fn handles_wide_unicode_characters() {
+        let result = truncate_to_width("界abc", 4);
+
+        assert_eq!(result, "界a…");
+        assert_eq!(UnicodeWidthStr::width(result.as_str()), 4);
+    }
+
+    #[test]
+    fn handles_zero_width_limit() {
+        assert_eq!(truncate_to_width("ariawatch", 0), "");
     }
 }
