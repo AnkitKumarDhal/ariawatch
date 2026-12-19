@@ -10,7 +10,7 @@ use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
     style::{Modifier, Style},
-    text::Line,
+    text::{Line, Span},
     widgets::{Block, Borders, Gauge, Paragraph},
 };
 
@@ -128,7 +128,10 @@ pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, state: &AppState, theme: &
         frame.render_widget(gauge, details_sections[1]);
     } else {
         frame.render_widget(
-            Paragraph::new("No downloads to inspect yet."),
+            Paragraph::new(Span::styled(
+                "No downloads to inspect yet.",
+                Style::default().fg(theme.muted),
+            )),
             details_sections[0],
         );
     }

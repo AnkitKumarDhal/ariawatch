@@ -3,6 +3,7 @@ use ratatui::{
     Frame,
     layout::Rect,
     style::Style,
+    text::Span,
     widgets::{Block, Borders, Paragraph},
 };
 
@@ -20,9 +21,12 @@ pub(super) fn draw(
         "a:add h:history f:files p:pause r:resume P/R:all x:remove X:managed only q: quit"
     };
 
-    let footer = Paragraph::new(format!(
-        " {status_message} · {} active · {exit_hint}",
-        state.active_download_count()
+    let footer = Paragraph::new(Span::styled(
+        format!(
+            " {status_message} · {} active · {exit_hint}",
+            state.active_download_count()
+        ),
+        Style::default().fg(theme.muted),
     ))
     .block(
         Block::default()

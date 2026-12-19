@@ -100,22 +100,22 @@ pub(super) fn draw(frame: &mut Frame<'_>, context: DrawContext<'_>) {
     }
 
     if let Some(pending) = pending_removal {
-        draw_remove_dialog(frame, Some(&pending.name), pending.delete_files);
+        draw_remove_dialog(frame, Some(&pending.name), pending.delete_files, theme);
     }
 
     if let Some(entries) = history_entries {
-        draw_history_dialog(frame, entries, history_selection);
+        draw_history_dialog(frame, entries, history_selection, theme);
     }
 
     if let Some(selection) = torrent_selection {
-        draw_torrent_selection_dialog(frame, selection);
+        draw_torrent_selection_dialog(frame, selection, theme);
     }
 
     if let Some(preparation) = torrent_preparation {
-        draw_torrent_prep_dialog(frame, preparation);
+        draw_torrent_prep_dialog(frame, preparation, theme);
     }
 
     if show_file_list && let Some(download) = state.selected_download() {
-        draw_download_files_dialog(frame, download, file_list_selection);
+        draw_download_files_dialog(frame, download, file_list_selection, theme);
     }
 }

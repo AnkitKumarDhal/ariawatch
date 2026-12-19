@@ -119,6 +119,7 @@ pub(super) fn draw_remove_dialog(
     frame: &mut Frame<'_>,
     download_name: Option<&str>,
     delete_files: bool,
+    theme: &Theme,
 ) {
     let area = centered_rect(50, 28, frame.area());
     frame.render_widget(Clear, area);
@@ -141,7 +142,14 @@ pub(super) fn draw_remove_dialog(
             download_name.unwrap_or("No download selected")
         )),
         Line::from(""),
-        Line::from(warning),
+        Line::from(Span::styled(
+            warning,
+            Style::default().fg(if delete_files {
+                theme.error
+            } else {
+                theme.warning
+            }),
+        )),
         Line::from(""),
         Line::from("Enter / Y: confirm    Esc / N: cancel"),
     ])
@@ -149,8 +157,14 @@ pub(super) fn draw_remove_dialog(
     .block(
         Block::default()
             .borders(Borders::ALL)
+            .border_style(Style::default().fg(theme.border))
             .title(title)
-            .title_alignment(Alignment::Center),
+            .title_alignment(Alignment::Center)
+            .title_style(
+                Style::default()
+                    .fg(theme.accent)
+                    .add_modifier(Modifier::BOLD),
+            ),
     );
 
     frame.render_widget(dialog, area);
@@ -161,13 +175,20 @@ pub(super) fn draw_history_dialog(
     frame: &mut Frame<'_>,
     entries: &[HistoryEntry],
     selected_index: usize,
+    theme: &Theme,
 ) {
     let area = centered_rect(86, 76, frame.area());
     frame.render_widget(Clear, area);
 
     let block = Block::default()
         .borders(Borders::ALL)
+        .border_style(Style::default().fg(theme.border))
         .title(format!(" Download History ({})", entries.len()))
+        .title_style(
+            Style::default()
+                .fg(theme.accent)
+                .add_modifier(Modifier::BOLD),
+        )
         .title_alignment(Alignment::Center);
 
     let inner = block.inner(area);
@@ -215,7 +236,11 @@ pub(super) fn draw_history_dialog(
                 ]);
 
                 if index == selected_index {
-                    row.style(Style::default().add_modifier(Modifier::REVERSED | Modifier::BOLD))
+                    row.style(
+                        Style::default()
+                            .fg(theme.accent)
+                            .add_modifier(Modifier::REVERSED | Modifier::BOLD),
+                    )
                 } else {
                     row
                 }
@@ -232,8 +257,11 @@ pub(super) fn draw_history_dialog(
             ],
         )
         .header(
-            Row::new(["ID", "Name", "Status", "Last Seen", "File Deletion"])
-                .style(Style::default().add_modifier(Modifier::BOLD)),
+            Row::new(["ID", "Name", "Status", "Last Seen", "File Deletion"]).style(
+                Style::default()
+                    .fg(theme.accent)
+                    .add_modifier(Modifier::BOLD),
+            ),
         );
 
         frame.render_widget(table, sections[0]);
@@ -241,23 +269,34 @@ pub(super) fn draw_history_dialog(
 
     frame.render_widget(
         Paragraph::new("↑/↓ or j/k: navigate  ·  r: refresh  ·  h/Esc: close")
-            .alignment(Alignment::Center),
+            .alignment(Alignment::Center)
+            .style(Style::default().fg(theme.muted)),
         sections[1],
     );
 }
 
 // draws the torrent file-selection dialog
-pub(super) fn draw_torrent_selection_dialog(frame: &mut Frame<'_>, selection: &TorrentSelection) {
+pub(super) fn draw_torrent_selection_dialog(
+    frame: &mut Frame<'_>,
+    selection: &TorrentSelection,
+    theme: &Theme,
+) {
     let area = centered_rect(88, 80, frame.area());
     frame.render_widget(Clear, area);
 
     let block = Block::default()
         .borders(Borders::ALL)
+        .border_style(Style::default().fg(theme.border))
         .title(format!(
             " Select Torrent Files ({}/{})",
             selection.selected_count(),
             selection.files().len()
         ))
+        .title_style(
+            Style::default()
+                .fg(theme.accent)
+                .add_modifier(Modifier::BOLD),
+        )
         .title_alignment(Alignment::Center);
 
     let inner = block.inner(area);
@@ -272,7 +311,8 @@ pub(super) fn draw_torrent_selection_dialog(frame: &mut Frame<'_>, selection: &T
         ])
         .split(inner);
 
-    let summary = Paragraph::new(format!("Torrent GID: {}", selection.gid()));
+    let summary = Paragraph::new(format!("Torrent GID: {}", selection.gid()))
+        .style(Style::default().fg(theme.muted));
     frame.render_widget(summary, sections[0]);
 
     let visible_rows = sections[1].height.saturating_sub(1).max(1) as usize;
@@ -297,7 +337,11 @@ pub(super) fn draw_torrent_selection_dialog(frame: &mut Frame<'_>, selection: &T
             ]);
 
             if index == selection.cursor() {
-                row.style(Style::default().add_modifier(Modifier::REVERSED | Modifier::BOLD))
+                row.style(
+                    Style::default()
+                        .fg(theme.accent)
+                        .add_modifier(Modifier::REVERSED | Modifier::BOLD),
+                )
             } else {
                 row
             }
@@ -312,8 +356,11 @@ pub(super) fn draw_torrent_selection_dialog(frame: &mut Frame<'_>, selection: &T
         ],
     )
     .header(
-        Row::new(["    File", "Size", "Completed"])
-            .style(Style::default().add_modifier(Modifier::BOLD)),
+        Row::new(["    File", "Size", "Completed"]).style(
+            Style::default()
+                .fg(theme.accent)
+                .add_modifier(Modifier::BOLD),
+        ),
     )
     .column_spacing(1);
 
@@ -330,13 +377,19 @@ pub(super) fn draw_torrent_selection_dialog(frame: &mut Frame<'_>, selection: &T
     };
 
     frame.render_widget(
-        Paragraph::new(footer).alignment(Alignment::Center),
+        Paragraph::new(footer)
+            .alignment(Alignment::Center)
+            .style(Style::default().fg(theme.muted)),
         sections[2],
     );
 }
 
 // displays the progress of asyn torrent prep operation
-pub(super) fn draw_torrent_prep_dialog(frame: &mut Frame<'_>, preparation: &TorrentPreparation) {
+pub(super) fn draw_torrent_prep_dialog(
+    frame: &mut Frame<'_>,
+    preparation: &TorrentPreparation,
+    theme: &Theme,
+) {
     let area = centered_rect(62, 36, frame.area());
     frame.render_widget(Clear, area);
 
@@ -359,7 +412,9 @@ pub(super) fn draw_torrent_prep_dialog(frame: &mut Frame<'_>, preparation: &Torr
         Line::from(""),
         Line::from(Span::styled(
             format!("{spinner} {description}"),
-            Style::default().add_modifier(Modifier::BOLD),
+            Style::default()
+                .fg(theme.accent)
+                .add_modifier(Modifier::BOLD),
         )),
         Line::from(""),
         Line::from(format!(
@@ -378,7 +433,13 @@ pub(super) fn draw_torrent_prep_dialog(frame: &mut Frame<'_>, preparation: &Torr
     let dialog = Paragraph::new(lines).alignment(Alignment::Center).block(
         Block::default()
             .borders(Borders::ALL)
+            .border_style(Style::default().fg(theme.border))
             .title(title)
+            .title_style(
+                Style::default()
+                    .fg(theme.accent)
+                    .add_modifier(Modifier::BOLD),
+            )
             .title_alignment(Alignment::Center),
     );
 
@@ -393,6 +454,7 @@ pub(super) fn draw_download_files_dialog(
     frame: &mut Frame<'_>,
     download: &Download,
     selected_index: usize,
+    theme: &Theme,
 ) {
     let area = centered_rect(88, 80, frame.area());
     frame.render_widget(Clear, area);
@@ -405,7 +467,13 @@ pub(super) fn draw_download_files_dialog(
 
     let block = Block::default()
         .borders(Borders::ALL)
+        .border_style(Style::default().fg(theme.border))
         .title(title)
+        .title_style(
+            Style::default()
+                .fg(theme.accent)
+                .add_modifier(Modifier::BOLD),
+        )
         .title_alignment(Alignment::Center);
 
     let inner = block.inner(area);
@@ -418,11 +486,14 @@ pub(super) fn draw_download_files_dialog(
 
     if download.files.is_empty() {
         frame.render_widget(
-            Paragraph::new("No file entries were reported by aria2"),
+            Paragraph::new("No file entries were reported by aria2")
+                .style(Style::default().fg(theme.muted)),
             sections[0],
         );
         frame.render_widget(
-            Paragraph::new("f / Esc: clone").alignment(Alignment::Center),
+            Paragraph::new("f / Esc: clone")
+                .alignment(Alignment::Center)
+                .style(Style::default().fg(theme.muted)),
             sections[1],
         );
         return;
@@ -455,7 +526,11 @@ pub(super) fn draw_download_files_dialog(
             ]);
 
             if index == selected_index {
-                row.style(Style::default().add_modifier(Modifier::REVERSED | Modifier::BOLD))
+                row.style(
+                    Style::default()
+                        .fg(theme.accent)
+                        .add_modifier(Modifier::REVERSED | Modifier::BOLD),
+                )
             } else {
                 row
             }
@@ -470,15 +545,20 @@ pub(super) fn draw_download_files_dialog(
         ],
     )
     .header(
-        Row::new(["    File", "Size", "Downloaded"])
-            .style(Style::default().add_modifier(Modifier::BOLD)),
+        Row::new(["    File", "Size", "Downloaded"]).style(
+            Style::default()
+                .fg(theme.accent)
+                .add_modifier(Modifier::BOLD),
+        ),
     )
     .column_spacing(1);
 
     frame.render_widget(table, sections[0]);
 
     frame.render_widget(
-        Paragraph::new("↑/↓ or j/k: navigate  ·  f/Esc: close").alignment(Alignment::Center),
+        Paragraph::new("↑/↓ or j/k: navigate  ·  f/Esc: close")
+            .alignment(Alignment::Center)
+            .style(Style::default().fg(theme.muted)),
         sections[1],
     );
 }
