@@ -172,34 +172,68 @@ pub(super) fn draw_add_dialog(frame: &mut Frame<'_>, input: &str, theme: &Theme)
     let content_width = usize::from(dialog_width.saturating_sub(2)).max(1);
 
     let prompt_lines = UnicodeWidthStr::width(prompt).div_ceil(content_width);
-    let dialog_height = (prompt_lines + 7) as u16;
+    let dialog_height = (prompt_lines + 9) as u16;
 
     let area = centered_rect_with_height(65, dialog_height, frame.area());
     frame.render_widget(Clear, area);
 
-    let input_width = usize::from(area.width.saturating_sub(2)).saturating_sub(3);
+    let dialog_block = Block::default()
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(theme.border))
+        .title(" Add Download ")
+        .title_alignment(Alignment::Center)
+        .title_style(Style::default().fg(theme.accent));
+
+    let dialog_inner = dialog_block.inner(area);
+    frame.render_widget(dialog_block, area);
+
+    let sections = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(1),
+            Constraint::Length(prompt_lines as u16),
+            Constraint::Length(1),
+            Constraint::Length(3),
+            Constraint::Length(1),
+            Constraint::Length(1),
+        ])
+        .split(dialog_inner);
+
+    let prompt_widget = Paragraph::new(prompt)
+        .alignment(Alignment::Center)
+        .wrap(Wrap { trim: true });
+
+    frame.render_widget(prompt_widget, sections[1]);
+
+    let input_columns = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([
+            Constraint::Length(5),
+            Constraint::Min(0),
+            Constraint::Length(5),
+        ])
+        .split(sections[3]);
+
+    let input_area = input_columns[1];
+
+    let input_block = Block::default()
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(theme.accent));
+
+    let input_inner = input_block.inner(input_area);
+    frame.render_widget(input_block, input_area);
+
+    let input_width = usize::from(input_inner.width).saturating_sub(3);
     let displayed_input = visible_input(input, input_width);
 
-    let dialog = Paragraph::new(vec![
-        Line::from(""),
-        Line::from(prompt),
-        Line::from(""),
-        Line::from(format!("> {displayed_input}_")),
-        Line::from(""),
-        Line::from("Enter: add    Esc: cancel"),
-    ])
-    .alignment(Alignment::Center)
-    .wrap(Wrap { trim: true })
-    .block(
-        Block::default()
-            .borders(Borders::ALL)
-            .border_style(Style::default().fg(theme.border))
-            .title(" Add Download ")
-            .title_alignment(Alignment::Center)
-            .title_style(Style::default().fg(theme.accent)),
-    );
+    let input_widget = Paragraph::new(format!("> {displayed_input}_")).alignment(Alignment::Left);
+    frame.render_widget(input_widget, input_inner);
 
-    frame.render_widget(dialog, area);
+    let instructions = Paragraph::new("Enter: add    Esc: cancel")
+        .alignment(Alignment::Center)
+        .style(Style::default().fg(theme.muted));
+
+    frame.render_widget(instructions, sections[5]);
 }
 
 // draws the remove download dialog
