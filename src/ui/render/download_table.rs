@@ -10,8 +10,60 @@ use ratatui::{
     widgets::{Block, Borders, Cell, Row, Table},
 };
 
+// responsive layout constants
+const WIDE_COLUMNS: [Constraint; 5] = [
+    Constraint::Percentage(40),
+    Constraint::Percentage(16),
+    Constraint::Percentage(12),
+    Constraint::Percentage(16),
+    Constraint::Percentage(16),
+];
+
+const MEDIUM_COLUMNS: [Constraint; 4] = [
+    Constraint::Percentage(46),
+    Constraint::Percentage(18),
+    Constraint::Percentage(18),
+    Constraint::Percentage(18),
+];
+
+const COMPACT_COLUMNS: [Constraint; 3] = [
+    Constraint::Percentage(60),
+    Constraint::Percentage(20),
+    Constraint::Percentage(20),
+];
+
+const MINIMAL_COLUMNS: [Constraint; 2] = [Constraint::Percentage(72), Constraint::Percentage(28)];
+
+fn column_constraints(width: u16) -> &'static [Constraint] {
+    match width {
+        110.. => &WIDE_COLUMNS,
+        80.. => &MEDIUM_COLUMNS,
+        60.. => &COMPACT_COLUMNS,
+        _ => &MINIMAL_COLUMNS,
+    }
+}
+
 pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, state: &AppState, theme: &Theme) {
-    let table_header = Row::new(["  Name", "Status", "Progress", "Speed", "Remaining"]).style(
+    let columns = column_constraints(area.width);
+    let show_progress = columns.len() >= 3;
+    let show_speed = columns.len() >= 4;
+    let show_remaining = columns.len() >= 5;
+
+    let mut headers = vec![Cell::from("  Name"), Cell::from("Status")];
+
+    if show_progress {
+        headers.push(Cell::from("Progress"));
+    }
+
+    if show_speed {
+        headers.push(Cell::from("Speed"));
+    }
+
+    if show_remaining {
+        headers.push(Cell::from("Remaining"));
+    }
+
+    let table_header = Row::new(headers).style(
         Style::default()
             .fg(theme.accent)
             .add_modifier(Modifier::BOLD),
@@ -81,13 +133,24 @@ pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, state: &AppState, theme: &
                 }
             };
 
-            let row = Row::new(vec![
+            let mut cells = vec![
                 Cell::from(name),
                 Cell::from(download.status.label()).style(status_style),
-                Cell::from(progress),
-                Cell::from(speed),
-                Cell::from(remaining),
-            ]);
+            ];
+
+            if show_progress {
+                cells.push(Cell::from(progress));
+            }
+
+            if show_speed {
+                cells.push(Cell::from(speed));
+            }
+
+            if show_remaining {
+                cells.push(Cell::from(remaining))
+            }
+
+            let row = Row::new(cells);
 
             if is_selected {
                 row.style(theme.selected_style())
@@ -96,29 +159,49 @@ pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, state: &AppState, theme: &
             }
         });
 
-    let table = Table::new(
-        rows,
-        [
-            Constraint::Percentage(40),
-            Constraint::Percentage(16),
-            Constraint::Percentage(12),
-            Constraint::Percentage(16),
-            Constraint::Percentage(16),
-        ],
-    )
-    .header(table_header)
-    .column_spacing(1)
-    .block(
-        Block::default()
-            .borders(Borders::ALL)
-            .border_style(Style::default().fg(theme.border))
-            .title(format!(" Downloads ({}) ", state.download_count()))
-            .title_style(
-                Style::default()
-                    .fg(theme.accent)
-                    .add_modifier(Modifier::BOLD),
-            ),
-    );
+    let table = Table::new(rows, columns)
+        .header(table_header)
+        .column_spacing(1)
+        .block(
+            Block::default()
+                .borders(Borders::ALL)
+                .border_style(Style::default().fg(theme.border))
+                .title(format!(" Downloads ({}) ", state.download_count()))
+                .title_style(
+                    Style::default()
+                        .fg(theme.accent)
+                        .add_modifier(Modifier::BOLD),
+                ),
+        );
 
     frame.render_widget(table, area);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::column_constraints;
+
+    #[test]
+    fn wide_terminal_shows_all_columns() {
+        assert_eq!(column_constraints(120).len(), 5);
+        assert_eq!(column_constraints(110).len(), 5);
+    }
+
+    #[test]
+    fn medium_terminal_hides_remaining_column() {
+        assert_eq!(column_constraints(109).len(), 4);
+        assert_eq!(column_constraints(80).len(), 4);
+    }
+
+    #[test]
+    fn compact_terminal_shows_progress_without_speed() {
+        assert_eq!(column_constraints(79).len(), 3);
+        assert_eq!(column_constraints(60).len(), 3);
+    }
+
+    #[test]
+    fn narrow_terminal_keeps_only_name_and_status() {
+        assert_eq!(column_constraints(59).len(), 2);
+        assert_eq!(column_constraints(40).len(), 2);
+    }
 }
