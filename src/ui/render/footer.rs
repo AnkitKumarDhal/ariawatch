@@ -7,6 +7,45 @@ use ratatui::{
     widgets::{Block, Borders, Paragraph},
 };
 
+// the footer right now takes too much space
+fn shortcut_hint(width: u16, managed_mode: bool) -> &'static str {
+    match (width, managed_mode) {
+        (120.., true) => {
+            "a:add h:history f:files p:pause r:resume P/R:all x:remove X:delete+remove q: exit options"
+        }
+        (120.., false) => {
+            "a:add h:history f:files p:pause r:resume P/R:all x:remove X:managed only q: quit"
+        }
+        (110.., true) => "a:add h:hist f:files p:pause r:res P/R:all x:rm X:del q:exit",
+        (110.., false) => "a:add h:hist f:files p:pause r:res P/R:all x:rm q:quit",
+        (80.., true) => "a:add h:hist f:files p:pause x:rm q:exit",
+        (80.., false) => "a:add h:hist f:files p:pause x:rm q:quit",
+        (_, true) => "a:add h:hist q:exit",
+        (_, false) => "a:add h:hist q:quit",
+    }
+}
+
+fn build_footer_text(
+    status_message: &str,
+    active_count: usize,
+    width: u16,
+    managed_mode: bool,
+) -> String {
+    let active_label = format!("{active_count} active");
+    let hint = shortcut_hint(width, managed_mode);
+
+    let content_width = width.saturating_sub(2) as usize;
+    let fixed_width = 1 + 3 + active_label.len() + 3 + hint.len();
+    let status_width = content_width.saturating_sub(fixed_width);
+
+    let status = status_message
+        .chars()
+        .take(status_width)
+        .collect::<String>();
+
+    format!(" {status} · {active_label} · {hint}")
+}
+
 pub(super) fn draw(
     frame: &mut Frame<'_>,
     area: Rect,
@@ -15,24 +54,53 @@ pub(super) fn draw(
     managed_mode: bool,
     theme: &Theme,
 ) {
-    let exit_hint = if managed_mode {
-        "a:add h:history f:files p:pause r:resume P/R:all x:remove X:delete+remove q: exit options"
-    } else {
-        "a:add h:history f:files p:pause r:resume P/R:all x:remove X:managed only q: quit"
-    };
+    let footer_text = build_footer_text(
+        status_message,
+        state.active_download_count(),
+        area.width,
+        managed_mode,
+    );
 
-    let footer = Paragraph::new(Span::styled(
-        format!(
-            " {status_message} · {} active · {exit_hint}",
-            state.active_download_count()
-        ),
-        Style::default().fg(theme.muted),
-    ))
-    .block(
+    let footer = Paragraph::new(Span::styled(footer_text, Style::default().fg(theme.muted))).block(
         Block::default()
             .borders(Borders::ALL)
             .border_style(Style::default().fg(theme.border)),
     );
 
     frame.render_widget(footer, area);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{build_footer_text, shortcut_hint};
+
+    #[test]
+    fn footer_fits_eighty_column_terminal() {
+        let text = build_footer_text(
+            "This is a very long status message that needs truncation",
+            3,
+            80,
+            true,
+        );
+
+        assert_eq!(text.chars().count(), 78);
+        assert!(text.contains("3 active"));
+        assert!(text.starts_with(" This is"));
+        assert!(text.ends_with("q:exit"));
+    }
+
+    #[test]
+    fn wide_terminal_shows_full_shortcuts() {
+        let hint = shortcut_hint(120, true);
+
+        assert!(hint.contains("h:history"));
+        assert!(hint.contains("r:resume"));
+        assert!(hint.contains("X:delete+remove"));
+    }
+
+    #[test]
+    fn narrow_terminal_uses_minimal_shortcuts() {
+        assert_eq!(shortcut_hint(60, true), "a:add h:hist q:exit");
+        assert_eq!(shortcut_hint(60, false), "a:add h:hist q:quit");
+    }
 }
