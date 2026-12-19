@@ -37,25 +37,25 @@ impl Theme {
         let mut theme = preset_theme(config.preset);
 
         let overrides = [
-            config.colors.black.as_deref(),
-            config.colors.red.as_deref(),
-            config.colors.green.as_deref(),
-            config.colors.yellow.as_deref(),
-            config.colors.blue.as_deref(),
-            config.colors.magenta.as_deref(),
-            config.colors.cyan.as_deref(),
-            config.colors.white.as_deref(),
-            config.colors.bright_black.as_deref(),
-            config.colors.bright_red.as_deref(),
-            config.colors.bright_green.as_deref(),
-            config.colors.bright_yellow.as_deref(),
-            config.colors.bright_blue.as_deref(),
-            config.colors.bright_magenta.as_deref(),
-            config.colors.bright_cyan.as_deref(),
-            config.colors.bright_white.as_deref(),
+            (ANSI_BLACK, config.colors.black.as_deref()),
+            (ANSI_RED, config.colors.red.as_deref()),
+            (ANSI_GREEN, config.colors.green.as_deref()),
+            (ANSI_YELLOW, config.colors.yellow.as_deref()),
+            (ANSI_BLUE, config.colors.blue.as_deref()),
+            (ANSI_MAGENTA, config.colors.magenta.as_deref()),
+            (ANSI_CYAN, config.colors.cyan.as_deref()),
+            (ANSI_WHITE, config.colors.white.as_deref()),
+            (ANSI_BRIGHT_BLACK, config.colors.bright_black.as_deref()),
+            (ANSI_BRIGHT_RED, config.colors.bright_red.as_deref()),
+            (ANSI_BRIGHT_GREEN, config.colors.bright_green.as_deref()),
+            (ANSI_BRIGHT_YELLOW, config.colors.bright_yellow.as_deref()),
+            (ANSI_BRIGHT_BLUE, config.colors.bright_blue.as_deref()),
+            (ANSI_BRIGHT_MAGENTA, config.colors.bright_magenta.as_deref()),
+            (ANSI_BRIGHT_CYAN, config.colors.bright_cyan.as_deref()),
+            (ANSI_BRIGHT_WHITE, config.colors.bright_white.as_deref()),
         ];
 
-        for (index, value) in overrides.into_iter().enumerate() {
+        for (index, value) in overrides {
             theme.ansi[index] = resolve_color(value, theme.ansi[index]);
         }
 
