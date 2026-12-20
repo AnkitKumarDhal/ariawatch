@@ -16,12 +16,62 @@ fn queue_status_rank(status: Status) -> u8 {
     }
 }
 
+// for the filtering sidebar
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum QueueFilter {
+    #[default]
+    All,
+    Active,
+    Waiting,
+    Paused,
+    Completed,
+    Error,
+    Removed,
+}
+
+impl QueueFilter {
+    pub const ALL: [Self; 7] = [
+        Self::All,
+        Self::Active,
+        Self::Waiting,
+        Self::Paused,
+        Self::Completed,
+        Self::Error,
+        Self::Removed,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::All => "All",
+            Self::Active => "Active",
+            Self::Waiting => "Waiting",
+            Self::Paused => "Paused",
+            Self::Completed => "Completed",
+            Self::Error => "Error",
+            Self::Removed => "Removed",
+        }
+    }
+
+    fn matches(self, status: Status) -> bool {
+        match self {
+            Self::All => true,
+            Self::Active => matches!(status, Status::Active | Status::Seeding),
+            Self::Waiting => status == Status::Waiting,
+            Self::Paused => status == Status::Paused,
+            Self::Completed => status == Status::Complete,
+            Self::Error => status == Status::Error,
+            Self::Removed => status == Status::Removed,
+        }
+    }
+}
+
 // In-memory collection of downloads, tracked by AriaWatch
 pub struct AppState {
     downloads: Vec<Download>,
     selected_gid: Option<String>,
     removed_gids: HashSet<String>,
     first_seen_at: HashMap<String, String>,
+    filter: QueueFilter,
 }
 
 impl AppState {
@@ -31,6 +81,7 @@ impl AppState {
             selected_gid: None,
             removed_gids: HashSet::new(),
             first_seen_at: HashMap::new(),
+            filter: QueueFilter::All,
         }
     }
 
@@ -44,46 +95,109 @@ impl AppState {
             .find(|download| Some(download.gid.as_str()) == self.selected_gid())
     }
 
+    pub fn filter(&self) -> QueueFilter {
+        self.filter
+    }
+
+    pub fn visible_downloads(&self) -> impl Iterator<Item = &Download> + '_ {
+        let filter = self.filter;
+
+        self.downloads
+            .iter()
+            .filter(move |download| filter.matches(download.status))
+    }
+
+    pub fn filter_count(&self, filter: QueueFilter) -> usize {
+        self.downloads
+            .iter()
+            .filter(|download| filter.matches(download.status))
+            .count()
+    }
+
+    pub fn set_filter(&mut self, filter: QueueFilter) {
+        self.filter = filter;
+        self.ensure_selection_visible();
+    }
+
+    pub fn select_next_filter(&mut self) {
+        let current = QueueFilter::ALL
+            .iter()
+            .position(|filter| *filter == self.filter)
+            .unwrap_or(0);
+        self.set_filter(QueueFilter::ALL[(current + 1) % QueueFilter::ALL.len()]);
+    }
+
+    pub fn select_previous_filter(&mut self) {
+        let current = QueueFilter::ALL
+            .iter()
+            .position(|filter| *filter == self.filter)
+            .unwrap_or(0);
+        let previous = (current + QueueFilter::ALL.len() - 1) % QueueFilter::ALL.len();
+
+        self.set_filter(QueueFilter::ALL[previous]);
+    }
+
+    fn ensure_selection_visible(&mut self) {
+        let current_is_visible = self.selected_gid().is_some_and(|gid| {
+            self.downloads
+                .iter()
+                .any(|download| download.gid == gid && self.filter.matches(download.status))
+        });
+
+        if current_is_visible {
+            return;
+        }
+
+        let next_gid = self
+            .visible_downloads()
+            .next()
+            .map(|download| download.gid.clone());
+
+        self.selected_gid = next_gid;
+    }
+
     pub fn select_next(&mut self) {
-        if self.downloads.is_empty() {
+        let visible = self.visible_downloads().collect::<Vec<_>>();
+
+        if visible.is_empty() {
             self.selected_gid = None;
             return;
         }
 
-        let current_index = self
-            .downloads
+        let current_index = visible
             .iter()
             .position(|download| Some(download.gid.as_str()) == self.selected_gid());
 
         let next_index = current_index
-            .map(|index| (index + 1) % self.downloads.len())
+            .map(|index| (index + 1) % visible.len())
             .unwrap_or(0);
 
-        self.selected_gid = Some(self.downloads[next_index].gid.clone())
+        self.selected_gid = Some(visible[next_index].gid.clone());
     }
 
     pub fn select_previous(&mut self) {
-        if self.downloads.is_empty() {
+        let visible = self.visible_downloads().collect::<Vec<_>>();
+
+        if visible.is_empty() {
             self.selected_gid = None;
             return;
         }
 
-        let current_index = self
-            .downloads
+        let current_index = visible
             .iter()
             .position(|download| Some(download.gid.as_str()) == self.selected_gid());
 
         let previous_index = current_index
             .map(|index| {
                 if index == 0 {
-                    self.downloads.len() - 1
+                    visible.len() - 1
                 } else {
                     index - 1
                 }
             })
             .unwrap_or(0);
 
-        self.selected_gid = Some(self.downloads[previous_index].gid.clone())
+        self.selected_gid = Some(visible[previous_index].gid.clone());
     }
 
     // Reject a download if its GID is already tracked
@@ -99,11 +213,9 @@ impl AppState {
     pub fn add_download(&mut self, download: Download) -> Result<(), String> {
         self.ensure_unique_gid(&download.gid)?;
 
-        if self.selected_gid.is_none() {
-            self.selected_gid = Some(download.gid.clone());
-        }
-
         self.downloads.push(download);
+        self.ensure_selection_visible();
+
         Ok(())
     }
 
@@ -121,14 +233,11 @@ impl AppState {
         self.downloads.remove(index);
         self.first_seen_at.remove(gid);
 
-        if self.downloads.is_empty() {
+        if was_selected {
             self.selected_gid = None;
-        } else if was_selected {
-            let next_index = index.min(self.downloads.len() - 1);
-            self.selected_gid = Some(self.downloads[next_index].gid.clone());
-        } else if self.selected_gid.is_none() {
-            self.selected_gid = Some(self.downloads[0].gid.clone());
         }
+
+        self.ensure_selection_visible();
 
         Ok(())
     }
@@ -138,8 +247,6 @@ impl AppState {
         if self.is_removed_gid(&download.gid) {
             return;
         }
-
-        let gid = download.gid.clone();
 
         if let Some(existing) = self
             .downloads
@@ -151,15 +258,14 @@ impl AppState {
             self.downloads.push(download);
         }
 
-        if self.selected_gid.is_none() {
-            self.selected_gid = Some(gid)
-        }
+        self.ensure_selection_visible();
     }
 
     // Replace the tracked list with a fresh validated snapshot
     pub fn replace_downloads(&mut self, downloads: Vec<Download>) -> Result<(), String> {
         let selected_gid = self.selected_gid.clone();
         let mut replacement = Self::new();
+        replacement.filter = self.filter;
         replacement.removed_gids = self.removed_gids.clone();
 
         for download in downloads {
@@ -180,10 +286,12 @@ impl AppState {
             && replacement
                 .downloads
                 .iter()
-                .any(|download| download.gid == gid)
+                .any(|download| download.gid == gid && replacement.filter.matches(download.status))
         {
             replacement.selected_gid = Some(gid)
         }
+
+        replacement.ensure_selection_visible();
 
         self.downloads = replacement.downloads;
         self.selected_gid = replacement.selected_gid;
@@ -586,5 +694,125 @@ mod tests {
                 .map(|download| download.gid.as_str()),
             Some("newer")
         );
+    }
+
+    #[test]
+    fn active_filter_includes_active_and_seeding_downloads() {
+        let mut state = AppState::new();
+
+        for (gid, status) in [
+            ("active", Status::Active),
+            ("seeding", Status::Seeding),
+            ("waiting", Status::Waiting),
+            ("paused", Status::Paused),
+            ("complete", Status::Complete),
+            ("error", Status::Error),
+            ("removed", Status::Removed),
+        ] {
+            state
+                .add_download(make_download_with_status(gid, gid, status))
+                .unwrap();
+        }
+
+        assert_eq!(state.filter_count(QueueFilter::All), 7);
+        assert_eq!(state.filter_count(QueueFilter::Active), 2);
+        assert_eq!(state.filter_count(QueueFilter::Waiting), 1);
+        assert_eq!(state.filter_count(QueueFilter::Paused), 1);
+        assert_eq!(state.filter_count(QueueFilter::Completed), 1);
+        assert_eq!(state.filter_count(QueueFilter::Error), 1);
+        assert_eq!(state.filter_count(QueueFilter::Removed), 1);
+    }
+
+    #[test]
+    fn changing_filter_selects_first_matching_download() {
+        let mut state = AppState::new();
+
+        state
+            .add_download(make_download_with_status(
+                "active",
+                "active.zip",
+                Status::Active,
+            ))
+            .unwrap();
+
+        state
+            .add_download(make_download_with_status(
+                "paused",
+                "paused.zip",
+                Status::Paused,
+            ))
+            .unwrap();
+
+        state.set_filter(QueueFilter::Paused);
+
+        assert_eq!(state.selected_gid(), Some("paused"));
+        assert_eq!(state.visible_downloads().count(), 1);
+    }
+
+    #[test]
+    fn changing_filter_preserves_selection_when_still_visible() {
+        let mut state = AppState::new();
+
+        state
+            .add_download(make_download_with_status(
+                "active",
+                "active.zip",
+                Status::Active,
+            ))
+            .unwrap();
+
+        state
+            .add_download(make_download_with_status(
+                "paused",
+                "paused.zip",
+                Status::Paused,
+            ))
+            .unwrap();
+
+        state.select_next();
+        state.set_filter(QueueFilter::All);
+
+        assert_eq!(state.selected_gid(), Some("paused"));
+    }
+
+    #[test]
+    fn navigation_only_visits_downloads_matching_current_filter() {
+        let mut state = AppState::new();
+
+        for (gid, status) in [
+            ("active-1", Status::Active),
+            ("paused", Status::Paused),
+            ("active-2", Status::Active),
+        ] {
+            state
+                .add_download(make_download_with_status(gid, gid, status))
+                .unwrap();
+        }
+
+        state.set_filter(QueueFilter::Active);
+
+        assert_eq!(state.selected_gid(), Some("active-1"));
+
+        state.select_next();
+        assert_eq!(state.selected_gid(), Some("active-2"));
+
+        state.select_next();
+        assert_eq!(state.selected_gid(), Some("active-1"));
+    }
+
+    #[test]
+    fn filter_navigation_wraps_around() {
+        let mut state = AppState::new();
+
+        assert_eq!(state.filter(), QueueFilter::All);
+
+        state.select_next_filter();
+        assert_eq!(state.filter(), QueueFilter::Active);
+
+        state.select_previous_filter();
+        assert_eq!(state.filter(), QueueFilter::All);
+
+        state.select_previous_filter();
+        assert_eq!(state.filter(), QueueFilter::Removed);
     }
 }

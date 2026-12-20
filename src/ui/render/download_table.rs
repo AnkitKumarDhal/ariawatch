@@ -1,13 +1,13 @@
 use crate::{
-    app_state::AppState,
+    app_state::{AppState, QueueFilter},
     domain::{download::Download, status::Status},
     ui::{Theme, formatting::format_bytes, theme::ANSI_BRIGHT_GREEN},
 };
 use ratatui::{
     Frame,
-    layout::{Constraint, Rect},
+    layout::{Constraint, Direction, Layout, Rect},
     style::{Modifier, Style},
-    widgets::{Block, Borders, Cell, Row, Table},
+    widgets::{Block, Borders, Cell, List, ListItem, Row, Table},
 };
 
 // responsive layout constants
@@ -41,6 +41,40 @@ fn column_constraints(width: u16) -> &'static [Constraint] {
         60.. => &COMPACT_COLUMNS,
         _ => &MINIMAL_COLUMNS,
     }
+}
+
+fn draw_filter_sidebar(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    state: &AppState,
+    focused: bool,
+    theme: &Theme,
+) {
+    let items = QueueFilter::ALL
+        .into_iter()
+        .map(|filter| {
+            let label = format!("{:<9} ({})", filter.label(), state.filter_count(filter));
+            let item = ListItem::new(label);
+
+            if state.filter() == filter {
+                item.style(theme.selected_style())
+            } else {
+                item.style(Style::default().fg(theme.muted))
+            }
+        })
+        .collect::<Vec<_>>();
+
+    let border_color = if focused { theme.accent } else { theme.border };
+
+    let sidebar = List::new(items).block(
+        Block::default()
+            .borders(Borders::ALL)
+            .border_style(Style::default().fg(border_color))
+            .title(" Filters ")
+            .title_style(Style::default().fg(theme.accent)),
+    );
+
+    frame.render_widget(sidebar, area);
 }
 
 // these are for the grouping
@@ -150,7 +184,29 @@ fn download_row(
     }
 }
 
-pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, state: &AppState, theme: &Theme) {
+// top hierarchy renderer
+pub(super) fn draw(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    state: &AppState,
+    filter_focused: bool,
+    theme: &Theme,
+) {
+    if area.width >= 100 {
+        let sections = Layout::default()
+            .direction(Direction::Horizontal)
+            .constraints([Constraint::Length(20), Constraint::Min(0)])
+            .split(area);
+
+        draw_filter_sidebar(frame, sections[0], state, filter_focused, theme);
+        draw_download_table(frame, sections[1], state, theme);
+    } else {
+        draw_download_table(frame, area, state, theme);
+    }
+}
+
+// download table renderer
+fn draw_download_table(frame: &mut Frame<'_>, area: Rect, state: &AppState, theme: &Theme) {
     let columns = column_constraints(area.width);
     let show_progress = columns.len() >= 3;
     let show_speed = columns.len() >= 4;
@@ -180,7 +236,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, state: &AppState, theme: &
         .selected_download()
         .map(|download| download.gid.as_str());
 
-    let downloads = state.downloads();
+    let downloads = state.visible_downloads().collect::<Vec<_>>();
     let mut rows = Vec::new();
     let mut selected_row_index = None;
 
@@ -274,7 +330,16 @@ pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, state: &AppState, theme: &
             Block::default()
                 .borders(Borders::ALL)
                 .border_style(Style::default().fg(theme.border))
-                .title(format!(" Downloads ({}) ", state.download_count()))
+                .title(if state.filter() == QueueFilter::All {
+                    format!(" Downloads ({}) ", downloads.len())
+                } else {
+                    format!(
+                        " Downloads ({}/{} · {})",
+                        downloads.len(),
+                        state.download_count(),
+                        state.filter().label()
+                    )
+                })
                 .title_style(
                     Style::default()
                         .fg(theme.accent)

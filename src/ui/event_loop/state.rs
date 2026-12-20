@@ -18,6 +18,7 @@ pub(super) struct LoopState {
     pub(super) history_selection: usize,
     pub(super) show_file_list: bool,
     pub(super) file_list_selection: usize,
+    pub(super) queue_filter_focused: bool,
 }
 
 impl LoopState {
@@ -35,6 +36,7 @@ impl LoopState {
             history_selection: 0,
             show_file_list: false,
             file_list_selection: 0,
+            queue_filter_focused: false,
         }
     }
 }

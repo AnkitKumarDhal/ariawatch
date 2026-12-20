@@ -20,6 +20,41 @@ pub(super) fn handle(
     history: &mut HistoryStore,
 ) -> Option<ExitChoice> {
     match key.code {
+        KeyCode::Esc if ui.queue_filter_focused => {
+            ui.queue_filter_focused = false;
+            ui.redraw_needed = true;
+        }
+
+        KeyCode::Tab => {
+            ui.queue_filter_focused = !ui.queue_filter_focused;
+            ui.redraw_needed = true;
+        }
+
+        KeyCode::Enter if ui.queue_filter_focused => {
+            ui.queue_filter_focused = false;
+            ui.redraw_needed = true;
+        }
+
+        KeyCode::Down | KeyCode::Char('j') if ui.queue_filter_focused => {
+            state.select_next_filter();
+            ui.redraw_needed = true;
+        }
+
+        KeyCode::Up | KeyCode::Char('k') if ui.queue_filter_focused => {
+            state.select_previous_filter();
+            ui.redraw_needed = true;
+        }
+
+        KeyCode::Char(']') => {
+            state.select_next_filter();
+            ui.redraw_needed = true;
+        }
+
+        KeyCode::Char('[') => {
+            state.select_previous_filter();
+            ui.redraw_needed = true;
+        }
+
         KeyCode::Char('q') | KeyCode::Char('Q') | KeyCode::Esc => {
             if managed_mode {
                 ui.show_exit_dialog = true;
