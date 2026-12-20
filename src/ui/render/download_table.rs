@@ -249,10 +249,10 @@ fn draw_download_table(frame: &mut Frame<'_>, area: Rect, state: &AppState, them
     let mut date_start = 0;
 
     while date_start < downloads.len() {
-        let date = date_group(state, &downloads[date_start]);
+        let date = date_group(state, downloads[date_start]);
         let mut date_end = date_start + 1;
 
-        while date_end < downloads.len() && date_group(state, &downloads[date_end]) == date {
+        while date_end < downloads.len() && date_group(state, downloads[date_end]) == date {
             date_end += 1;
         }
 

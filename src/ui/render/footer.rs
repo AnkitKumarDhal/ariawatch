@@ -99,8 +99,8 @@ mod tests {
     }
 
     #[test]
-    fn narrow_terminal_uses_minimal_shortcuts() {
-        assert_eq!(shortcut_hint(60, true), "a:add h:hist q:exit");
-        assert_eq!(shortcut_hint(60, false), "a:add h:hist q:quit");
+    fn narrow_terminal_shows_filter_shortcuts() {
+        assert_eq!(shortcut_hint(60, true), "a:add h:hist [ ]:filter q:exit");
+        assert_eq!(shortcut_hint(60, false), "a:add h:hist [ ]:filter q:quit");
     }
 }
