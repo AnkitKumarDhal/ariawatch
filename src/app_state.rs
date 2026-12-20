@@ -1,12 +1,13 @@
 // Manages download state for the application
 use crate::domain::download::Download;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 // In-memory collection of downloads, tracked by AriaWatch
 pub struct AppState {
     downloads: Vec<Download>,
     selected_gid: Option<String>,
     removed_gids: HashSet<String>,
+    first_seen_at: HashMap<String, String>,
 }
 
 impl AppState {
@@ -15,6 +16,7 @@ impl AppState {
             downloads: Vec::new(),
             selected_gid: None,
             removed_gids: HashSet::new(),
+            first_seen_at: HashMap::new(),
         }
     }
 
@@ -103,6 +105,7 @@ impl AppState {
         let was_selected = self.selected_gid.as_deref() == Some(gid);
 
         self.downloads.remove(index);
+        self.first_seen_at.remove(gid);
 
         if self.downloads.is_empty() {
             self.selected_gid = None;
@@ -151,6 +154,14 @@ impl AppState {
             }
         }
 
+        for download in &replacement.downloads {
+            if let Some(timestamp) = self.first_seen_at.get(&download.gid) {
+                replacement
+                    .first_seen_at
+                    .insert(download.gid.clone(), timestamp.clone());
+            }
+        }
+
         if let Some(gid) = selected_gid
             && replacement
                 .downloads
@@ -162,6 +173,7 @@ impl AppState {
 
         self.downloads = replacement.downloads;
         self.selected_gid = replacement.selected_gid;
+        self.first_seen_at = replacement.first_seen_at;
 
         Ok(())
     }
@@ -193,6 +205,16 @@ impl AppState {
     // tracks if the gid of a record is in the removed-gids hashset
     pub fn is_removed_gid(&self, gid: &str) -> bool {
         self.removed_gids.contains(gid)
+    }
+
+    pub fn first_seen_at(&self, gid: &str) -> Option<&str> {
+        self.first_seen_at.get(gid).map(String::as_str)
+    }
+
+    pub fn set_first_seen_at(&mut self, gid: &str, timestamp: String) {
+        if self.downloads.iter().any(|download| download.gid == gid) {
+            self.first_seen_at.insert(gid.to_owned(), timestamp);
+        }
     }
 }
 
@@ -317,5 +339,49 @@ mod tests {
 
         assert_eq!(state.selected_gid(), None);
         assert_eq!(state.download_count(), 0);
+    }
+
+    #[test]
+    fn first_seen_timestamp_survives_download_updates() {
+        let mut state = AppState::new();
+
+        state.add_download(make_download("a", "first.zip")).unwrap();
+        state.set_first_seen_at("a", String::from("2026-12-20 10:00:00"));
+
+        state.upsert_download(make_download("a", "renamed.zip"));
+
+        assert_eq!(state.first_seen_at("a"), Some("2026-12-20 10:00:00"));
+    }
+
+    #[test]
+    fn removing_download_removes_first_seen_timestamp() {
+        let mut state = AppState::new();
+
+        state.add_download(make_download("a", "first.zip")).unwrap();
+        state.set_first_seen_at("a", String::from("2026-12-20 10:00:00"));
+
+        state.remove_download("a").unwrap();
+
+        assert_eq!(state.first_seen_at("a"), None);
+    }
+
+    #[test]
+    fn snapshot_preserves_dates_for_retained_downloads() {
+        let mut state = AppState::new();
+
+        state.add_download(make_download("a", "first.zip")).unwrap();
+        state
+            .add_download(make_download("b", "second.zip"))
+            .unwrap();
+
+        state.set_first_seen_at("a", String::from("2026-12-19 10:00:00"));
+        state.set_first_seen_at("b", String::from("2026-12-20 10:00:00"));
+
+        state
+            .replace_downloads(vec![make_download("b", "second.zip")])
+            .unwrap();
+
+        assert_eq!(state.first_seen_at("b"), Some("2026-12-20 10:00:00"));
+        assert_eq!(state.first_seen_at("a"), None);
     }
 }

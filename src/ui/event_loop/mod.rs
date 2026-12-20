@@ -30,6 +30,27 @@ mod state;
 mod torrent_worker;
 use state::LoopState;
 
+fn sync_first_seen_dates(state: &mut AppState, history: &HistoryStore) {
+    let missing_gids = state
+        .downloads()
+        .iter()
+        .filter(|download| state.first_seen_at(&download.gid).is_none())
+        .map(|download| download.gid.clone())
+        .collect::<Vec<_>>();
+
+    for gid in missing_gids {
+        match history.first_seen_at(&gid) {
+            Ok(Some(timestamp)) => state.set_first_seen_at(&gid, timestamp),
+            Ok(None) => {}
+            Err(error) => {
+                logging::warn(&format!(
+                    "Could not load first-seen timestamp for download {gid}: {error}"
+                ));
+            }
+        }
+    }
+}
+
 fn normalize_pasted_text(text: &str) -> String {
     text.replace("\r\n", " ").replace(['\r', '\n'], " ")
 }
@@ -163,6 +184,7 @@ pub(super) fn run(
 
                     match state.replace_downloads(downloads) {
                         Ok(()) => {
+                            sync_first_seen_dates(state, history);
                             ui.status_message = match history_reconcilation {
                                 Ok(0) => String::from("Snapshot Synchronized"),
                                 Ok(count) => format!(
@@ -193,6 +215,7 @@ pub(super) fn run(
 
                     for download in downloads {
                         state.upsert_download(download);
+                        sync_first_seen_dates(state, history);
                     }
                 }
 
