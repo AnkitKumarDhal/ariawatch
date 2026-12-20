@@ -49,6 +49,8 @@ fn sync_first_seen_dates(state: &mut AppState, history: &HistoryStore) {
             }
         }
     }
+
+    state.sort_queue();
 }
 
 fn normalize_pasted_text(text: &str) -> String {
@@ -215,8 +217,8 @@ pub(super) fn run(
 
                     for download in downloads {
                         state.upsert_download(download);
-                        sync_first_seen_dates(state, history);
                     }
+                    sync_first_seen_dates(state, history);
                 }
 
                 MonitorUpdate::Status(message) => {

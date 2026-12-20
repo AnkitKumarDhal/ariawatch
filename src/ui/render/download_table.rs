@@ -1,6 +1,6 @@
 use crate::{
     app_state::AppState,
-    domain::status::Status,
+    domain::{download::Download, status::Status},
     ui::{Theme, formatting::format_bytes, theme::ANSI_BRIGHT_GREEN},
 };
 use ratatui::{
@@ -43,6 +43,113 @@ fn column_constraints(width: u16) -> &'static [Constraint] {
     }
 }
 
+// these are for the grouping
+fn date_group<'a>(state: &'a AppState, download: &Download) -> &'a str {
+    state
+        .first_seen_at(&download.gid)
+        .and_then(|timestamp| timestamp.get(..10))
+        .unwrap_or("Unknown date")
+}
+
+fn queue_status_group(status: Status) -> &'static str {
+    match status {
+        Status::Active | Status::Seeding => "ACTIVE",
+        Status::Waiting => "WAITING",
+        Status::Paused => "PAUSED",
+        Status::Complete => "COMPLETED",
+        Status::Error => "ERROR",
+        Status::Removed => "REMOVED",
+    }
+}
+
+fn queue_status_style(status: Status, theme: &Theme) -> Style {
+    let color = match status {
+        Status::Active | Status::Seeding => theme.success,
+        Status::Waiting => theme.warning,
+        Status::Error => theme.error,
+        Status::Paused | Status::Complete | Status::Removed => theme.muted,
+    };
+
+    Style::default().fg(color).add_modifier(Modifier::BOLD)
+}
+
+fn group_header(label: String, column_count: u16, style: Style) -> Row<'static> {
+    Row::new([Cell::from(label).column_span(column_count)]).style(style)
+}
+
+fn download_row(
+    download: &Download,
+    selected_gid: Option<&str>,
+    show_progress: bool,
+    show_speed: bool,
+    show_remaining: bool,
+    theme: &Theme,
+) -> Row<'static> {
+    let progress = match download.percentage_downloaded() {
+        Some(percent) => format!("{percent:.1}%"),
+        None => String::from("N/A"),
+    };
+
+    let speed = if download.status == Status::Seeding {
+        download
+            .torrent
+            .as_ref()
+            .and_then(|torrent| torrent.upload_speed)
+            .map(|speed| format!("UL {}/s", format_bytes(speed)))
+            .unwrap_or_else(|| String::from("UL N/A"))
+    } else {
+        format!("{}/s", format_bytes(download.speed))
+    };
+
+    let remaining = format_bytes(download.remaining_bytes());
+    let is_selected = Some(download.gid.as_str()) == selected_gid;
+
+    let download_name = if download.files.len() > 1 {
+        format!("{} ({} files)", download.name, download.files.len())
+    } else {
+        download.name.clone()
+    };
+
+    let name = if is_selected {
+        format!("▶ {download_name}")
+    } else {
+        format!("  {download_name}")
+    };
+
+    let status_style = match download.status {
+        Status::Active => Style::default().fg(theme.success),
+        Status::Seeding => Style::default().fg(theme.ansi[ANSI_BRIGHT_GREEN]),
+        Status::Waiting => Style::default().fg(theme.warning),
+        Status::Error => Style::default().fg(theme.error),
+        Status::Paused | Status::Complete | Status::Removed => Style::default().fg(theme.muted),
+    };
+
+    let mut cells = vec![
+        Cell::from(name),
+        Cell::from(download.status.label()).style(status_style),
+    ];
+
+    if show_progress {
+        cells.push(Cell::from(progress));
+    }
+
+    if show_speed {
+        cells.push(Cell::from(speed));
+    }
+
+    if show_remaining {
+        cells.push(Cell::from(remaining));
+    }
+
+    let row = Row::new(cells);
+
+    if is_selected {
+        row.style(theme.selected_style())
+    } else {
+        row
+    }
+}
+
 pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, state: &AppState, theme: &Theme) {
     let columns = column_constraints(area.width);
     let show_progress = columns.len() >= 3;
@@ -69,97 +176,98 @@ pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, state: &AppState, theme: &
             .add_modifier(Modifier::BOLD),
     );
 
-    let selected_download = state.selected_download();
-    let selected_gid = selected_download.map(|download| download.gid.as_str());
+    let selected_gid = state
+        .selected_download()
+        .map(|download| download.gid.as_str());
 
-    let selected_index = selected_gid.and_then(|gid| {
-        state
-            .downloads()
-            .iter()
-            .position(|download| download.gid.as_str() == gid)
-    });
+    let downloads = state.downloads();
+    let mut rows = Vec::new();
+    let mut selected_row_index = None;
 
-    let visible_rows = area.height.saturating_sub(3) as usize;
+    let date_style = Style::default()
+        .fg(theme.accent)
+        .add_modifier(Modifier::BOLD);
 
-    let first_visible_index = selected_index
-        .map(|index| index.saturating_add(1).saturating_sub(visible_rows))
+    let column_count = columns.len() as u16;
+
+    let mut date_start = 0;
+
+    while date_start < downloads.len() {
+        let date = date_group(state, &downloads[date_start]);
+        let mut date_end = date_start + 1;
+
+        while date_end < downloads.len() && date_group(state, &downloads[date_end]) == date {
+            date_end += 1;
+        }
+
+        let date_count = date_end - date_start;
+        let download_label = if date_count == 1 {
+            "download"
+        } else {
+            "downloads"
+        };
+
+        rows.push(group_header(
+            format!("{date} · {date_count} {download_label}"),
+            column_count,
+            date_style,
+        ));
+
+        let mut status_start = date_start;
+
+        while status_start < date_end {
+            let status = downloads[status_start].status;
+            let status_label = queue_status_group(status);
+
+            let mut status_end = status_start + 1;
+
+            while status_end < date_end
+                && queue_status_group(downloads[status_end].status) == status_label
+            {
+                status_end += 1;
+            }
+
+            let status_count = status_end - status_start;
+
+            rows.push(group_header(
+                format!("    {status_label} ({status_count})"),
+                column_count,
+                queue_status_style(status, theme),
+            ));
+
+            for download in &downloads[status_start..status_end] {
+                if Some(download.gid.as_str()) == selected_gid {
+                    selected_row_index = Some(rows.len());
+                }
+
+                rows.push(download_row(
+                    download,
+                    selected_gid,
+                    show_progress,
+                    show_speed,
+                    show_remaining,
+                    theme,
+                ));
+            }
+
+            status_start = status_end;
+        }
+
+        date_start = date_end;
+    }
+
+    let row_capacity = area.height.saturating_sub(3) as usize;
+
+    let first_visible_index = selected_row_index
+        .map(|index| index.saturating_add(1).saturating_sub(row_capacity))
         .unwrap_or(0);
 
-    let rows = state
-        .downloads()
-        .iter()
+    let visible_rows = rows
+        .into_iter()
         .skip(first_visible_index)
-        .take(visible_rows)
-        .map(|download| {
-            let progress = match download.percentage_downloaded() {
-                Some(percent) => format!("{percent:.1}%"),
-                None => String::from("N/A"),
-            };
+        .take(row_capacity);
 
-            let speed = if download.status == Status::Seeding {
-                download
-                    .torrent
-                    .as_ref()
-                    .and_then(|torrent| torrent.upload_speed)
-                    .map(|speed| format!("UL {}/s", format_bytes(speed)))
-                    .unwrap_or_else(|| String::from("UL N/A"))
-            } else {
-                format!("{}/s", format_bytes(download.speed))
-            };
-            let remaining = format_bytes(download.remaining_bytes());
-
-            let is_selected = Some(download.gid.as_str()) == selected_gid;
-
-            let download_name = if download.files.len() > 1 {
-                format!("{} ({} files)", download.name, download.files.len())
-            } else {
-                download.name.clone()
-            };
-
-            // this is the cursor hehe
-            let name = if is_selected {
-                format!("▶ {download_name}")
-            } else {
-                format!("  {download_name}")
-            };
-
-            let status_style = match download.status {
-                Status::Active => Style::default().fg(theme.success),
-                Status::Seeding => Style::default().fg(theme.ansi[ANSI_BRIGHT_GREEN]),
-                Status::Waiting => Style::default().fg(theme.warning),
-                Status::Error => Style::default().fg(theme.error),
-                Status::Paused | Status::Complete | Status::Removed => {
-                    Style::default().fg(theme.muted)
-                }
-            };
-
-            let mut cells = vec![
-                Cell::from(name),
-                Cell::from(download.status.label()).style(status_style),
-            ];
-
-            if show_progress {
-                cells.push(Cell::from(progress));
-            }
-
-            if show_speed {
-                cells.push(Cell::from(speed));
-            }
-
-            if show_remaining {
-                cells.push(Cell::from(remaining))
-            }
-
-            let row = Row::new(cells);
-
-            if is_selected {
-                row.style(theme.selected_style())
-            } else {
-                row
-            }
-        });
-
-    let table = Table::new(rows, columns)
+    let table = Table::new(visible_rows, columns)
         .header(table_header)
         .column_spacing(1)
         .block(
@@ -179,7 +287,8 @@ pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, state: &AppState, theme: &
 
 #[cfg(test)]
 mod tests {
-    use super::column_constraints;
+    use super::{column_constraints, queue_status_group};
+    use crate::domain::status::Status;
 
     #[test]
     fn wide_terminal_shows_all_columns() {
@@ -203,5 +312,24 @@ mod tests {
     fn narrow_terminal_keeps_only_name_and_status() {
         assert_eq!(column_constraints(59).len(), 2);
         assert_eq!(column_constraints(40).len(), 2);
+    }
+
+    #[test]
+    fn active_and_seeding_share_the_active_queue_group() {
+        assert_eq!(queue_status_group(Status::Active), "ACTIVE");
+        assert_eq!(queue_status_group(Status::Seeding), "ACTIVE");
+    }
+
+    #[test]
+    fn waiting_and_paused_have_distinct_queue_groups() {
+        assert_eq!(queue_status_group(Status::Waiting), "WAITING");
+        assert_eq!(queue_status_group(Status::Paused), "PAUSED");
+    }
+
+    #[test]
+    fn terminal_statuses_have_separate_queue_groups() {
+        assert_eq!(queue_status_group(Status::Complete), "COMPLETED");
+        assert_eq!(queue_status_group(Status::Error), "ERROR");
+        assert_eq!(queue_status_group(Status::Removed), "REMOVED");
     }
 }

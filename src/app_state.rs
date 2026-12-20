@@ -1,6 +1,20 @@
 // Manages download state for the application
-use crate::domain::download::Download;
-use std::collections::{HashMap, HashSet};
+use crate::domain::{download::Download, status::Status};
+use std::{
+    cmp::Ordering,
+    collections::{HashMap, HashSet},
+};
+
+fn queue_status_rank(status: Status) -> u8 {
+    match status {
+        Status::Active | Status::Seeding => 0,
+        Status::Waiting => 1,
+        Status::Paused => 2,
+        Status::Complete => 3,
+        Status::Error => 4,
+        Status::Removed => 5,
+    }
+}
 
 // In-memory collection of downloads, tracked by AriaWatch
 pub struct AppState {
@@ -216,6 +230,29 @@ impl AppState {
             self.first_seen_at.insert(gid.to_owned(), timestamp);
         }
     }
+
+    pub fn sort_queue(&mut self) {
+        let timestamps = &self.first_seen_at;
+
+        self.downloads.sort_by(|left, right| {
+            let left_timestamp = timestamps.get(&left.gid).map(String::as_str);
+            let right_timestamp = timestamps.get(&right.gid).map(String::as_str);
+
+            let left_date = left_timestamp.and_then(|timestamp| timestamp.get(..10));
+            let right_date = right_timestamp.and_then(|timestamp| timestamp.get(..10));
+
+            let date_order = match (left_date, right_date) {
+                (Some(left), Some(right)) => right.cmp(left),
+                (Some(_), None) => Ordering::Less,
+                (None, Some(_)) => Ordering::Greater,
+                (None, None) => Ordering::Equal,
+            };
+
+            date_order
+                .then_with(|| queue_status_rank(left.status).cmp(&queue_status_rank(right.status)))
+                .then_with(|| right_timestamp.cmp(&left_timestamp))
+        });
+    }
 }
 
 #[cfg(test)]
@@ -237,6 +274,12 @@ mod tests {
             source_url: None,
             error_message: None,
         }
+    }
+
+    fn make_download_with_status(gid: &str, name: &str, status: Status) -> Download {
+        let mut download = make_download(gid, name);
+        download.status = status;
+        download
     }
 
     #[test]
@@ -383,5 +426,165 @@ mod tests {
 
         assert_eq!(state.first_seen_at("b"), Some("2026-12-20 10:00:00"));
         assert_eq!(state.first_seen_at("a"), None);
+    }
+
+    #[test]
+    fn sorts_newer_dates_before_older_dates() {
+        let mut state = AppState::new();
+
+        state
+            .add_download(make_download_with_status("old", "old.zip", Status::Active))
+            .unwrap();
+
+        state
+            .add_download(make_download_with_status("new", "new.zip", Status::Paused))
+            .unwrap();
+
+        state.set_first_seen_at("old", String::from("2026-12-19 10:00:00"));
+        state.set_first_seen_at("new", String::from("2026-12-20 10:00:00"));
+
+        state.sort_queue();
+
+        let gids = state
+            .downloads()
+            .iter()
+            .map(|download| download.gid.as_str())
+            .collect::<Vec<_>>();
+
+        assert_eq!(gids, vec!["new", "old"]);
+    }
+
+    #[test]
+    fn sorts_statuses_by_queue_precedence() {
+        let mut state = AppState::new();
+
+        for (gid, name, status, timestamp) in [
+            (
+                "paused",
+                "paused.zip",
+                Status::Paused,
+                "2026-12-20 12:00:00",
+            ),
+            (
+                "waiting",
+                "waiting.zip",
+                Status::Waiting,
+                "2026-12-20 11:00:00",
+            ),
+            (
+                "active",
+                "active.zip",
+                Status::Active,
+                "2026-12-20 09:00:00",
+            ),
+        ] {
+            state
+                .add_download(make_download_with_status(gid, name, status))
+                .unwrap();
+
+            state.set_first_seen_at(gid, String::from(timestamp));
+        }
+
+        state.sort_queue();
+
+        let gids = state
+            .downloads()
+            .iter()
+            .map(|download| download.gid.as_str())
+            .collect::<Vec<_>>();
+
+        assert_eq!(gids, vec!["active", "waiting", "paused"]);
+    }
+
+    #[test]
+    fn sorts_newest_downloads_first_within_same_status() {
+        let mut state = AppState::new();
+
+        state
+            .add_download(make_download_with_status(
+                "older",
+                "older.zip",
+                Status::Active,
+            ))
+            .unwrap();
+
+        state
+            .add_download(make_download_with_status(
+                "newer",
+                "newer.zip",
+                Status::Active,
+            ))
+            .unwrap();
+
+        state.set_first_seen_at("older", String::from("2026-12-20 08:00:00"));
+        state.set_first_seen_at("newer", String::from("2026-12-20 12:00:00"));
+
+        state.sort_queue();
+
+        let gids = state
+            .downloads()
+            .iter()
+            .map(|download| download.gid.as_str())
+            .collect::<Vec<_>>();
+
+        assert_eq!(gids, vec!["newer", "older"]);
+    }
+
+    #[test]
+    fn puts_downloads_without_timestamps_last() {
+        let mut state = AppState::new();
+
+        state
+            .add_download(make_download("unknown", "unknown.zip"))
+            .unwrap();
+        state
+            .add_download(make_download("known", "known.zip"))
+            .unwrap();
+
+        state.set_first_seen_at("known", String::from("2026-12-20 10:00:00"));
+
+        state.sort_queue();
+
+        let gids = state
+            .downloads()
+            .iter()
+            .map(|download| download.gid.as_str())
+            .collect::<Vec<_>>();
+
+        assert_eq!(gids, vec!["known", "unknown"]);
+    }
+
+    #[test]
+    fn queue_sort_preserves_selection_and_navigation_order() {
+        let mut state = AppState::new();
+
+        state
+            .add_download(make_download("older", "older.zip"))
+            .unwrap();
+
+        state
+            .add_download(make_download("newer", "newer.zip"))
+            .unwrap();
+
+        state.set_first_seen_at("older", String::from("2026-12-19 10:00:00"));
+        state.set_first_seen_at("newer", String::from("2026-12-20 10:00:00"));
+
+        state.sort_queue();
+
+        assert_eq!(
+            state
+                .selected_download()
+                .map(|download| download.gid.as_str()),
+            Some("older")
+        );
+
+        state.select_next();
+
+        assert_eq!(
+            state
+                .selected_download()
+                .map(|download| download.gid.as_str()),
+            Some("newer")
+        );
     }
 }
