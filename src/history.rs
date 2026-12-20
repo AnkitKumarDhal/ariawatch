@@ -1,7 +1,7 @@
 // this file manages the history in an SQLite database,,, i couldn't really think of a way to store
 // the actual download history, so i looked into how other DMs do the same, and they also use SQLite
 use crate::domain::download::Download;
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use std::{collections::HashSet, fs, path::Path, time::Duration};
 
 #[derive(Debug, Clone)]
@@ -240,6 +240,19 @@ impl HistoryStore {
             .map_err(|error| format!("Could not commit history reconcilation: {error}"))?;
 
         Ok(unavailable_count)
+    }
+
+    pub fn first_seen_at(&self, gid: &str) -> Result<Option<String>, String> {
+        self.connection
+            .query_row(
+                "SELECT first_seen_at FROM download_history WHERE gid = ?1",
+                params![gid],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|error| {
+                format!("Could not retrieve first-seen time for download {gid}: {error}")
+            })
     }
 
     // just marks a history record as removed and records file-deletion results
@@ -482,5 +495,44 @@ mod tests {
 
         let entries = history.list_recent(10).unwrap();
         assert_eq!(entries[0].status, "Paused");
+    }
+
+    #[test]
+    fn retrieves_first_seen_time_for_download() {
+        let mut history = store();
+
+        history
+            .record_downloads(&[download("file.zip", Status::Active, 100)])
+            .unwrap();
+
+        let first_seen = history.first_seen_at("0123456789abcdef").unwrap();
+
+        assert!(first_seen.is_some());
+    }
+
+    #[test]
+    fn first_seen_time_survives_progress_updates() {
+        let mut history = store();
+
+        history
+            .record_downloads(&[download("file.zip", Status::Active, 100)])
+            .unwrap();
+
+        let original = history.first_seen_at("0123456789abcdef").unwrap();
+
+        history
+            .record_downloads(&[download("file.zip", Status::Complete, 1000)])
+            .unwrap();
+
+        let updated = history.first_seen_at("0123456789abcdef").unwrap();
+
+        assert_eq!(original, updated);
+    }
+
+    #[test]
+    fn missing_download_returns_none_for_first_seen_time() {
+        let history = store();
+
+        assert_eq!(history.first_seen_at("missing-gid").unwrap(), None);
     }
 }

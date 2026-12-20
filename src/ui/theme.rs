@@ -76,9 +76,14 @@ impl Theme {
     }
 
     pub(super) fn selected_style(&self) -> Style {
+        let background = if matches!(self.ansi[ANSI_BLACK], Color::Indexed(_)) {
+            self.ansi[ANSI_BRIGHT_BLACK]
+        } else {
+            self.ansi[ANSI_BLACK]
+        };
         Style::default()
             .fg(self.ansi[ANSI_BRIGHT_WHITE])
-            .bg(self.ansi[ANSI_BLACK])
+            .bg(background)
             .add_modifier(Modifier::BOLD)
     }
 }
@@ -305,7 +310,7 @@ fn preset_theme(preset: ThemePreset) -> Theme {
 mod tests {
     use super::Theme;
     use crate::config::{ThemeConfig, ThemePreset};
-    use ratatui::style::Color;
+    use ratatui::style::{Color, Modifier, Style};
 
     #[test]
     fn native_theme_uses_terminal_ansi_colors() {
@@ -448,5 +453,34 @@ mod tests {
         );
 
         assert_eq!(theme.progress, Color::Rgb(225, 226, 227));
+    }
+
+    #[test]
+    fn native_selection_uses_bright_black_for_visible_contrast() {
+        let theme = Theme::from_config(&ThemeConfig::default());
+
+        let expected = Style::default()
+            .fg(Color::Indexed(15))
+            .bg(Color::Indexed(8))
+            .add_modifier(Modifier::BOLD);
+
+        assert_eq!(theme.selected_style(), expected);
+    }
+
+    #[test]
+    fn everforest_selection_preserves_its_existing_background() {
+        let config = ThemeConfig {
+            preset: ThemePreset::Everforest,
+            ..ThemeConfig::default()
+        };
+
+        let theme = Theme::from_config(&config);
+
+        let expected = Style::default()
+            .fg(Color::Rgb(211, 198, 170))
+            .bg(Color::Rgb(45, 53, 59))
+            .add_modifier(Modifier::BOLD);
+
+        assert_eq!(theme.selected_style(), expected);
     }
 }
