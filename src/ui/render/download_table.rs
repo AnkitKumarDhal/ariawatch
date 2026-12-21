@@ -190,6 +190,7 @@ pub(super) fn draw(
     area: Rect,
     state: &AppState,
     filter_focused: bool,
+    queue_focused: bool,
     theme: &Theme,
 ) {
     if area.width >= 100 {
@@ -199,14 +200,20 @@ pub(super) fn draw(
             .split(area);
 
         draw_filter_sidebar(frame, sections[0], state, filter_focused, theme);
-        draw_download_table(frame, sections[1], state, theme);
+        draw_download_table(frame, sections[1], state, queue_focused, theme);
     } else {
-        draw_download_table(frame, area, state, theme);
+        draw_download_table(frame, area, state, queue_focused, theme);
     }
 }
 
 // download table renderer
-fn draw_download_table(frame: &mut Frame<'_>, area: Rect, state: &AppState, theme: &Theme) {
+fn draw_download_table(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    state: &AppState,
+    queue_focused: bool,
+    theme: &Theme,
+) {
     let columns = column_constraints(area.width);
     let show_progress = columns.len() >= 3;
     let show_speed = columns.len() >= 4;
@@ -323,13 +330,19 @@ fn draw_download_table(frame: &mut Frame<'_>, area: Rect, state: &AppState, them
         .skip(first_visible_index)
         .take(row_capacity);
 
+    let border_color = if queue_focused {
+        theme.accent
+    } else {
+        theme.border
+    };
+
     let table = Table::new(visible_rows, columns)
         .header(table_header)
         .column_spacing(1)
         .block(
             Block::default()
                 .borders(Borders::ALL)
-                .border_style(Style::default().fg(theme.border))
+                .border_style(Style::default().fg(border_color))
                 .title(if state.filter() == QueueFilter::All {
                     format!(" Downloads ({}) ", downloads.len())
                 } else {

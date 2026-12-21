@@ -263,6 +263,7 @@ pub(super) fn run(
                             show_file_list: ui.show_file_list,
                             file_list_selection: ui.file_list_selection,
                             queue_filter_focused: ui.focused_pane == DashboardPane::Filters,
+                            queue_focused: ui.focused_pane == DashboardPane::Queue,
                             inspector_focused: ui.focused_pane == DashboardPane::Inspector,
                             inspector_file_selection: ui.inspector_file_selection,
                             theme,

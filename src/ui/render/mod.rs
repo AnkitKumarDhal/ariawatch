@@ -35,6 +35,7 @@ pub(super) struct DrawContext<'a> {
     pub(super) show_file_list: bool,
     pub(super) file_list_selection: usize,
     pub(super) queue_filter_focused: bool,
+    pub(super) queue_focused: bool,
     pub(super) inspector_focused: bool,
     pub(super) inspector_file_selection: usize,
     pub(super) theme: &'a Theme,
@@ -57,6 +58,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, context: DrawContext<'_>) {
         show_file_list,
         file_list_selection,
         queue_filter_focused,
+        queue_focused,
         inspector_focused,
         inspector_file_selection,
         theme,
@@ -81,7 +83,14 @@ pub(super) fn draw(frame: &mut Frame<'_>, context: DrawContext<'_>) {
         .split(frame.area());
 
     header::draw(frame, sections[0], theme); // Header content
-    download_table::draw(frame, sections[1], state, queue_filter_focused, theme); // Download table content
+    download_table::draw(
+        frame,
+        sections[1],
+        state,
+        queue_filter_focused,
+        queue_focused,
+        theme,
+    ); // Download table content
 
     // now comes the "more info" box on the download
     // the reason i call it the "more info" box is because i have no clue what its actually called :3
