@@ -18,8 +18,8 @@ fn shortcut_hint(width: u16, managed_mode: bool) -> &'static str {
         }
         (110.., true) => "a:add h:hist f:files p:pause r:res P/R:all x:rm X:del Tab:panes q:exit",
         (110.., false) => "a:add h:hist f:files p:pause r:res P/R:all x:rm Tab:panes q:quit",
-        (80.., true) => "a:add h:hist f:files p:pause x:rm [ ]:filter Tab:pane q:exit",
-        (80.., false) => "a:add h:hist f:files p:pause x:rm [ ]:filter Tab:pane q:quit",
+        (80.., true) => "a:add h:hist f:files p:pause x:rm [ ]:filter Tab q:exit",
+        (80.., false) => "a:add h:hist f:files p:pause x:rm [ ]:filter Tab q:quit",
         (_, true) => "a:add h:hist [ ]:filter Tab:pane q:exit",
         (_, false) => "a:add h:hist [ ]:filter Tab:pane q:quit",
     }

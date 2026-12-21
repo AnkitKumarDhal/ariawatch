@@ -112,6 +112,14 @@ impl LoopState {
             self.inspector_file_selection - 1
         };
     }
+
+    pub(super) fn set_filter_sidebar_visible(&mut self, visible: bool) {
+        self.filter_sidebar_visible = visible;
+
+        if !visible && self.focused_pane == DashboardPane::Filters {
+            self.focused_pane = DashboardPane::Queue;
+        }
+    }
 }
 
 #[cfg(test)]
@@ -260,5 +268,19 @@ mod tests {
         ui.sync_inspector_section(&app);
 
         assert_eq!(ui.inspector_file_selection, 0);
+    }
+
+    #[test]
+    fn hiding_filter_sidebar_returns_focus_to_queue() {
+        let mut state = LoopState::new();
+
+        state.set_filter_sidebar_visible(true);
+        state.focus_next_pane();
+
+        assert_eq!(state.focused_pane, DashboardPane::Filters);
+
+        state.set_filter_sidebar_visible(false);
+
+        assert_eq!(state.focused_pane, DashboardPane::Queue);
     }
 }

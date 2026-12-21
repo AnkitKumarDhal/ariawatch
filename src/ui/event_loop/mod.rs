@@ -79,7 +79,7 @@ pub(super) fn run(
 
     let (terminal_width, _) = crossterm::terminal::size()
         .map_err(|error| format!("Could not read terminal size: {error}"))?;
-    ui.filter_sidebar_visible = terminal_width >= 100;
+    ui.set_filter_sidebar_visible(terminal_width >= 100);
 
     let torrent_worker = TorrentWorker::start(Arc::clone(backend))?;
     let link_file_worker = LinkFileWorker::start(Arc::clone(backend))?;
@@ -297,12 +297,7 @@ pub(super) fn run(
                 }
 
                 Event::Resize(width, _) => {
-                    ui.filter_sidebar_visible = width >= 100;
-
-                    if !ui.filter_sidebar_visible && ui.focused_pane == DashboardPane::Queue {
-                        ui.focused_pane = DashboardPane::Queue;
-                    }
-
+                    ui.set_filter_sidebar_visible(width >= 100);
                     ui.redraw_needed = true;
                 }
 
