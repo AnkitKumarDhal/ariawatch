@@ -1,9 +1,6 @@
 // Manages download state for the application
 use crate::domain::{download::Download, status::Status};
-use std::{
-    cmp::Ordering,
-    collections::{HashMap, HashSet},
-};
+use std::collections::{HashMap, HashSet};
 
 fn queue_status_rank(status: Status) -> u8 {
     match status {
@@ -343,22 +340,14 @@ impl AppState {
         let timestamps = &self.first_seen_at;
 
         self.downloads.sort_by(|left, right| {
-            let left_timestamp = timestamps.get(&left.gid).map(String::as_str);
-            let right_timestamp = timestamps.get(&right.gid).map(String::as_str);
+            queue_status_rank(left.status)
+                .cmp(&queue_status_rank(right.status))
+                .then_with(|| {
+                    let left_timestamp = timestamps.get(&left.gid);
+                    let right_timestamp = timestamps.get(&right.gid);
 
-            let left_date = left_timestamp.and_then(|timestamp| timestamp.get(..10));
-            let right_date = right_timestamp.and_then(|timestamp| timestamp.get(..10));
-
-            let date_order = match (left_date, right_date) {
-                (Some(left), Some(right)) => right.cmp(left),
-                (Some(_), None) => Ordering::Less,
-                (None, Some(_)) => Ordering::Greater,
-                (None, None) => Ordering::Equal,
-            };
-
-            date_order
-                .then_with(|| queue_status_rank(left.status).cmp(&queue_status_rank(right.status)))
-                .then_with(|| right_timestamp.cmp(&left_timestamp))
+                    right_timestamp.cmp(&left_timestamp)
+                })
         });
     }
 }
@@ -537,7 +526,7 @@ mod tests {
     }
 
     #[test]
-    fn sorts_newer_dates_before_older_dates() {
+    fn status_precedence_takes_priority_over_date() {
         let mut state = AppState::new();
 
         state
@@ -559,7 +548,7 @@ mod tests {
             .map(|download| download.gid.as_str())
             .collect::<Vec<_>>();
 
-        assert_eq!(gids, vec!["new", "old"]);
+        assert_eq!(gids, vec!["old", "new"]);
     }
 
     #[test]

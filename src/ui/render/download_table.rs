@@ -1,7 +1,13 @@
+use std::time::SystemTime;
+
 use crate::{
     app_state::{AppState, QueueFilter},
     domain::{download::Download, status::Status},
-    ui::{Theme, formatting::format_bytes, theme::ANSI_BRIGHT_GREEN},
+    ui::{
+        Theme,
+        formatting::{format_bytes, format_relative_time},
+        theme::ANSI_BRIGHT_GREEN,
+    },
 };
 use ratatui::{
     Frame,
@@ -11,25 +17,34 @@ use ratatui::{
 };
 
 // responsive layout constants
-const WIDE_COLUMNS: [Constraint; 5] = [
-    Constraint::Percentage(40),
-    Constraint::Percentage(16),
+const WIDE_COLUMNS: [Constraint; 6] = [
+    Constraint::Percentage(30),
+    Constraint::Percentage(14),
     Constraint::Percentage(12),
+    Constraint::Percentage(14),
+    Constraint::Percentage(15),
+    Constraint::Percentage(15),
+];
+
+const MEDIUM_WIDE_COLUMNS: [Constraint; 5] = [
+    Constraint::Percentage(34),
     Constraint::Percentage(16),
-    Constraint::Percentage(16),
+    Constraint::Percentage(13),
+    Constraint::Percentage(17),
+    Constraint::Percentage(20),
 ];
 
 const MEDIUM_COLUMNS: [Constraint; 4] = [
-    Constraint::Percentage(46),
-    Constraint::Percentage(18),
-    Constraint::Percentage(18),
-    Constraint::Percentage(18),
+    Constraint::Percentage(48),
+    Constraint::Percentage(20),
+    Constraint::Percentage(16),
+    Constraint::Percentage(16),
 ];
 
 const COMPACT_COLUMNS: [Constraint; 3] = [
-    Constraint::Percentage(60),
-    Constraint::Percentage(20),
-    Constraint::Percentage(20),
+    Constraint::Percentage(56),
+    Constraint::Percentage(22),
+    Constraint::Percentage(22),
 ];
 
 const MINIMAL_COLUMNS: [Constraint; 2] = [Constraint::Percentage(72), Constraint::Percentage(28)];
@@ -37,6 +52,7 @@ const MINIMAL_COLUMNS: [Constraint; 2] = [Constraint::Percentage(72), Constraint
 fn column_constraints(width: u16) -> &'static [Constraint] {
     match width {
         110.. => &WIDE_COLUMNS,
+        90.. => &MEDIUM_WIDE_COLUMNS,
         80.. => &MEDIUM_COLUMNS,
         60.. => &COMPACT_COLUMNS,
         _ => &MINIMAL_COLUMNS,
@@ -77,14 +93,6 @@ fn draw_filter_sidebar(
     frame.render_widget(sidebar, area);
 }
 
-// these are for the grouping
-fn date_group<'a>(state: &'a AppState, download: &Download) -> &'a str {
-    state
-        .first_seen_at(&download.gid)
-        .and_then(|timestamp| timestamp.get(..10))
-        .unwrap_or("Unknown date")
-}
-
 fn queue_status_group(status: Status) -> &'static str {
     match status {
         Status::Active | Status::Seeding => "ACTIVE",
@@ -111,12 +119,18 @@ fn group_header(label: String, column_count: u16, style: Style) -> Row<'static> 
     Row::new([Cell::from(label).column_span(column_count)]).style(style)
 }
 
-fn download_row(
-    download: &Download,
-    selected_gid: Option<&str>,
+struct DownloadRowOptions<'a> {
+    added: &'a str,
+    show_added: bool,
+    selected_gid: Option<&'a str>,
     show_progress: bool,
     show_speed: bool,
     show_remaining: bool,
+}
+
+fn download_row(
+    download: &Download,
+    options: DownloadRowOptions<'_>,
     theme: &Theme,
 ) -> Row<'static> {
     let progress = match download.percentage_downloaded() {
@@ -136,7 +150,7 @@ fn download_row(
     };
 
     let remaining = format_bytes(download.remaining_bytes());
-    let is_selected = Some(download.gid.as_str()) == selected_gid;
+    let is_selected = Some(download.gid.as_str()) == options.selected_gid;
 
     let download_name = if download.files.len() > 1 {
         format!("{} ({} files)", download.name, download.files.len())
@@ -163,16 +177,20 @@ fn download_row(
         Cell::from(download.status.label()).style(status_style),
     ];
 
-    if show_progress {
+    if options.show_progress {
         cells.push(Cell::from(progress));
     }
 
-    if show_speed {
+    if options.show_speed {
         cells.push(Cell::from(speed));
     }
 
-    if show_remaining {
+    if options.show_remaining {
         cells.push(Cell::from(remaining));
+    }
+
+    if options.show_added {
+        cells.push(Cell::from(options.added.to_owned()));
     }
 
     let row = Row::new(cells);
@@ -215,9 +233,10 @@ fn draw_download_table(
     theme: &Theme,
 ) {
     let columns = column_constraints(area.width);
-    let show_progress = columns.len() >= 3;
-    let show_speed = columns.len() >= 4;
-    let show_remaining = columns.len() >= 5;
+    let show_progress = columns.len() >= 4;
+    let show_speed = columns.len() >= 5;
+    let show_remaining = columns.len() >= 6;
+    let show_added = columns.len() >= 3;
 
     let mut headers = vec![Cell::from("  Name"), Cell::from("Status")];
 
@@ -231,6 +250,10 @@ fn draw_download_table(
 
     if show_remaining {
         headers.push(Cell::from("Remaining"));
+    }
+
+    if show_added {
+        headers.push(Cell::from("Added"));
     }
 
     let table_header = Row::new(headers).style(
@@ -247,76 +270,57 @@ fn draw_download_table(
     let mut rows = Vec::new();
     let mut selected_row_index = None;
 
-    let date_style = Style::default()
-        .fg(theme.accent)
-        .add_modifier(Modifier::BOLD);
-
     let column_count = columns.len() as u16;
+    let now = SystemTime::now();
 
-    let mut date_start = 0;
+    let mut status_start = 0;
 
-    while date_start < downloads.len() {
-        let date = date_group(state, downloads[date_start]);
-        let mut date_end = date_start + 1;
+    while status_start < downloads.len() {
+        let status = downloads[status_start].status;
+        let status_label = queue_status_group(status);
 
-        while date_end < downloads.len() && date_group(state, downloads[date_end]) == date {
-            date_end += 1;
+        let mut status_end = status_start + 1;
+
+        while status_end < downloads.len()
+            && queue_status_group(downloads[status_end].status) == status_label
+        {
+            status_end += 1;
         }
 
-        let date_count = date_end - date_start;
-        let download_label = if date_count == 1 {
-            "download"
-        } else {
-            "downloads"
-        };
+        let status_count = status_end - status_start;
 
         rows.push(group_header(
-            format!("{date} · {date_count} {download_label}"),
+            format!("    {status_label} ({status_count})"),
             column_count,
-            date_style,
+            queue_status_style(status, theme),
         ));
 
-        let mut status_start = date_start;
-
-        while status_start < date_end {
-            let status = downloads[status_start].status;
-            let status_label = queue_status_group(status);
-
-            let mut status_end = status_start + 1;
-
-            while status_end < date_end
-                && queue_status_group(downloads[status_end].status) == status_label
-            {
-                status_end += 1;
+        for download in &downloads[status_start..status_end] {
+            if Some(download.gid.as_str()) == selected_gid {
+                selected_row_index = Some(rows.len());
             }
 
-            let status_count = status_end - status_start;
+            let added = if show_added {
+                format_relative_time(state.first_seen_at(&download.gid), &now)
+            } else {
+                String::new()
+            };
 
-            rows.push(group_header(
-                format!("    {status_label} ({status_count})"),
-                column_count,
-                queue_status_style(status, theme),
-            ));
-
-            for download in &downloads[status_start..status_end] {
-                if Some(download.gid.as_str()) == selected_gid {
-                    selected_row_index = Some(rows.len());
-                }
-
-                rows.push(download_row(
-                    download,
+            rows.push(download_row(
+                download,
+                DownloadRowOptions {
+                    added: &added,
+                    show_added,
                     selected_gid,
                     show_progress,
                     show_speed,
                     show_remaining,
-                    theme,
-                ));
-            }
-
-            status_start = status_end;
+                },
+                theme,
+            ));
         }
 
-        date_start = date_end;
+        status_start = status_end;
     }
 
     let row_capacity = area.height.saturating_sub(3) as usize;
@@ -369,30 +373,6 @@ mod tests {
     use crate::domain::status::Status;
 
     #[test]
-    fn wide_terminal_shows_all_columns() {
-        assert_eq!(column_constraints(120).len(), 5);
-        assert_eq!(column_constraints(110).len(), 5);
-    }
-
-    #[test]
-    fn medium_terminal_hides_remaining_column() {
-        assert_eq!(column_constraints(109).len(), 4);
-        assert_eq!(column_constraints(80).len(), 4);
-    }
-
-    #[test]
-    fn compact_terminal_shows_progress_without_speed() {
-        assert_eq!(column_constraints(79).len(), 3);
-        assert_eq!(column_constraints(60).len(), 3);
-    }
-
-    #[test]
-    fn narrow_terminal_keeps_only_name_and_status() {
-        assert_eq!(column_constraints(59).len(), 2);
-        assert_eq!(column_constraints(40).len(), 2);
-    }
-
-    #[test]
     fn active_and_seeding_share_the_active_queue_group() {
         assert_eq!(queue_status_group(Status::Active), "ACTIVE");
         assert_eq!(queue_status_group(Status::Seeding), "ACTIVE");
@@ -409,5 +389,35 @@ mod tests {
         assert_eq!(queue_status_group(Status::Complete), "COMPLETED");
         assert_eq!(queue_status_group(Status::Error), "ERROR");
         assert_eq!(queue_status_group(Status::Removed), "REMOVED");
+    }
+
+    #[test]
+    fn wide_terminal_shows_all_six_columns() {
+        assert_eq!(column_constraints(120).len(), 6);
+        assert_eq!(column_constraints(110).len(), 6);
+    }
+
+    #[test]
+    fn medium_wide_terminal_shows_five_columns() {
+        assert_eq!(column_constraints(109).len(), 5);
+        assert_eq!(column_constraints(90).len(), 5);
+    }
+
+    #[test]
+    fn medium_terminal_shows_four_columns() {
+        assert_eq!(column_constraints(89).len(), 4);
+        assert_eq!(column_constraints(80).len(), 4);
+    }
+
+    #[test]
+    fn compact_terminal_shows_three_columns() {
+        assert_eq!(column_constraints(79).len(), 3);
+        assert_eq!(column_constraints(60).len(), 3);
+    }
+
+    #[test]
+    fn minimal_terminal_keeps_two_columns() {
+        assert_eq!(column_constraints(59).len(), 2);
+        assert_eq!(column_constraints(40).len(), 2);
     }
 }
