@@ -1,6 +1,6 @@
 use super::{super::state::LoopState, operation_feedback};
 use crate::{
-    app_state::AppState,
+    app_state::{AppState, QueueGroup},
     backend::DownloadBackend,
     domain::status::Status,
     history::HistoryStore,
@@ -67,6 +67,31 @@ pub(super) fn handle(
 
         KeyCode::Char('[') => {
             state.select_previous_filter();
+            ui.redraw_needed = true;
+        }
+
+        KeyCode::Char('c') if ui.focused_pane == DashboardPane::Queue => {
+            let selected_group = state
+                .selected_download()
+                .map(|download| QueueGroup::from_status(download.status))
+                .or_else(|| state.filter().group());
+
+            if let Some(group) = selected_group {
+                let collapsed = state.toggle_group(group);
+
+                let action = if collapsed { "collapsed" } else { "collapse" };
+
+                ui.status_message = format!("{} group {action}", group.label());
+            } else {
+                ui.status_message = String::from("No group selected; Use C to expand all groups");
+            }
+
+            ui.redraw_needed = true;
+        }
+
+        KeyCode::Char('C') if ui.focused_pane == DashboardPane::Queue => {
+            state.expand_all_groups();
+            ui.status_message = String::from("Expanded all status groups");
             ui.redraw_needed = true;
         }
 

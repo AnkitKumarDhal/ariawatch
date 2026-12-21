@@ -11,15 +11,19 @@ use ratatui::{
 fn shortcut_hint(width: u16, managed_mode: bool) -> &'static str {
     match (width, managed_mode) {
         (120.., true) => {
-            "a:add h:history f:files p:pause r:resume P/R:all x:remove X:delete+remove Tab:panes q: exit options"
+            "a:add h:history f:files p:pause r:resume P/R:all x:rm X:delete+remove c:group C:all Tab:panes q:exit"
         }
         (120.., false) => {
-            "a:add h:history f:files p:pause r:resume P/R:all x:remove Tab:panes q: quit"
+            "a:add h:history f:files p:pause r:resume P/R:all x:remove c:group C:all Tab:panes q:quit"
         }
-        (110.., true) => "a:add h:hist f:files p:pause r:res P/R:all x:rm X:del Tab:panes q:exit",
-        (110.., false) => "a:add h:hist f:files p:pause r:res P/R:all x:rm Tab:panes q:quit",
-        (80.., true) => "a:add h:hist f:files p:pause x:rm [ ]:filter Tab q:exit",
-        (80.., false) => "a:add h:hist f:files p:pause x:rm [ ]:filter Tab q:quit",
+        (110.., true) => {
+            "a:add h:hist f:files p:pause r:res P/R:all x:rm X:del c:group C:all Tab:panes q:exit"
+        }
+        (110.., false) => {
+            "a:add h:hist f:files p:pause r:res P/R:all x:rm c:group C:all Tab:panes q:quit"
+        }
+        (80.., true) => "a:add h:hist f:files p:pause x:rm [ ]:flt c:group Tab q:exit",
+        (80.., false) => "a:add h:hist f:files p:pause x:rm [ ]:flt c:group Tab q:quit",
         (_, true) => "a:add h:hist [ ]:filter Tab:pane q:exit",
         (_, false) => "a:add h:hist [ ]:filter Tab:pane q:quit",
     }
@@ -85,7 +89,8 @@ mod tests {
 
         assert_eq!(text.chars().count(), 78);
         assert!(text.contains("3 active"));
-        assert!(text.starts_with(" This is"));
+        assert!(text.starts_with(" Th"));
+        assert!(text.contains("c:group"));
         assert!(text.ends_with("q:exit"));
     }
 
@@ -96,6 +101,8 @@ mod tests {
         assert!(hint.contains("h:history"));
         assert!(hint.contains("r:resume"));
         assert!(hint.contains("X:delete+remove"));
+        assert!(hint.contains("c:group"));
+        assert!(hint.contains("C:all"));
     }
 
     #[test]

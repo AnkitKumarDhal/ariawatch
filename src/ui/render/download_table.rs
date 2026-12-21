@@ -1,7 +1,7 @@
 use std::time::SystemTime;
 
 use crate::{
-    app_state::{AppState, QueueFilter},
+    app_state::{AppState, QueueFilter, QueueGroup},
     domain::{download::Download, status::Status},
     ui::{
         Theme,
@@ -91,17 +91,6 @@ fn draw_filter_sidebar(
     );
 
     frame.render_widget(sidebar, area);
-}
-
-fn queue_status_group(status: Status) -> &'static str {
-    match status {
-        Status::Active | Status::Seeding => "ACTIVE",
-        Status::Waiting => "WAITING",
-        Status::Paused => "PAUSED",
-        Status::Complete => "COMPLETED",
-        Status::Error => "ERROR",
-        Status::Removed => "REMOVED",
-    }
 }
 
 fn queue_status_style(status: Status, theme: &Theme) -> Style {
@@ -266,7 +255,7 @@ fn draw_download_table(
         .selected_download()
         .map(|download| download.gid.as_str());
 
-    let downloads = state.visible_downloads().collect::<Vec<_>>();
+    let downloads = state.filtered_downloads().collect::<Vec<_>>();
     let mut rows = Vec::new();
     let mut selected_row_index = None;
 
@@ -277,47 +266,70 @@ fn draw_download_table(
 
     while status_start < downloads.len() {
         let status = downloads[status_start].status;
-        let status_label = queue_status_group(status);
+        let group = QueueGroup::from_status(status);
 
         let mut status_end = status_start + 1;
 
         while status_end < downloads.len()
-            && queue_status_group(downloads[status_end].status) == status_label
+            && QueueGroup::from_status(downloads[status_end].status) == group
         {
             status_end += 1;
         }
 
         let status_count = status_end - status_start;
+        let collapsed = state.is_group_collapsed(group);
+
+        let selected_in_group = selected_gid.is_some_and(|gid| {
+            downloads[status_start..status_end]
+                .iter()
+                .any(|download| download.gid == gid)
+        });
+
+        if selected_in_group {
+            selected_row_index = Some(rows.len());
+        }
+
+        let selection_marker = if selected_in_group && collapsed {
+            "▶"
+        } else {
+            " "
+        };
+        let collapse_marker = if collapsed { "▸" } else { "▾" };
 
         rows.push(group_header(
-            format!("    {status_label} ({status_count})"),
+            format!(
+                "{selection_marker} {collapse_marker} {} ({status_count})",
+                group.label()
+            ),
             column_count,
             queue_status_style(status, theme),
         ));
 
-        for download in &downloads[status_start..status_end] {
-            if Some(download.gid.as_str()) == selected_gid {
-                selected_row_index = Some(rows.len());
+        if !collapsed {
+            for download in &downloads[status_start..status_end] {
+                if Some(download.gid.as_str()) == selected_gid {
+                    selected_row_index = Some(rows.len());
+                }
+
+                let added = if show_added {
+                    format_relative_time(state.first_seen_at(&download.gid), &now)
+                } else {
+                    String::new()
+                };
+
+                rows.push(download_row(
+                    download,
+                    DownloadRowOptions {
+                        added: &added,
+                        show_added,
+                        selected_gid,
+                        show_progress,
+                        show_speed,
+                        show_remaining,
+                    },
+                    theme,
+                ));
             }
-
-            let added = if show_added {
-                format_relative_time(state.first_seen_at(&download.gid), &now)
-            } else {
-                String::new()
-            };
-
-            rows.push(download_row(
-                download,
-                DownloadRowOptions {
-                    added: &added,
-                    show_added,
-                    selected_gid,
-                    show_progress,
-                    show_speed,
-                    show_remaining,
-                },
-                theme,
-            ));
         }
 
         status_start = status_end;
@@ -369,26 +381,35 @@ fn draw_download_table(
 
 #[cfg(test)]
 mod tests {
-    use super::{column_constraints, queue_status_group};
-    use crate::domain::status::Status;
+    use super::column_constraints;
+    use crate::{app_state::QueueGroup, domain::status::Status};
 
     #[test]
     fn active_and_seeding_share_the_active_queue_group() {
-        assert_eq!(queue_status_group(Status::Active), "ACTIVE");
-        assert_eq!(queue_status_group(Status::Seeding), "ACTIVE");
+        assert_eq!(QueueGroup::from_status(Status::Active), QueueGroup::Active);
+        assert_eq!(QueueGroup::from_status(Status::Seeding), QueueGroup::Active);
     }
 
     #[test]
     fn waiting_and_paused_have_distinct_queue_groups() {
-        assert_eq!(queue_status_group(Status::Waiting), "WAITING");
-        assert_eq!(queue_status_group(Status::Paused), "PAUSED");
+        assert_eq!(
+            QueueGroup::from_status(Status::Waiting),
+            QueueGroup::Waiting
+        );
+        assert_eq!(QueueGroup::from_status(Status::Paused), QueueGroup::Paused);
     }
 
     #[test]
     fn terminal_statuses_have_separate_queue_groups() {
-        assert_eq!(queue_status_group(Status::Complete), "COMPLETED");
-        assert_eq!(queue_status_group(Status::Error), "ERROR");
-        assert_eq!(queue_status_group(Status::Removed), "REMOVED");
+        assert_eq!(
+            QueueGroup::from_status(Status::Complete),
+            QueueGroup::Completed
+        );
+        assert_eq!(QueueGroup::from_status(Status::Error), QueueGroup::Error);
+        assert_eq!(
+            QueueGroup::from_status(Status::Removed),
+            QueueGroup::Removed
+        );
     }
 
     #[test]
