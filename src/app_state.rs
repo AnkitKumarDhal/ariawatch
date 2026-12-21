@@ -331,6 +331,8 @@ impl AppState {
     pub fn replace_downloads(&mut self, downloads: Vec<Download>) -> Result<(), String> {
         let selected_gid = self.selected_gid.clone();
         let mut replacement = Self::new();
+        replacement.filter = self.filter();
+        replacement.removed_gids = self.removed_gids.clone();
         replacement.collapsed_groups = self.collapsed_groups.clone();
 
         for download in downloads {
@@ -1047,5 +1049,56 @@ mod tests {
         state.select_previous();
 
         assert_eq!(state.selected_gid(), Some("active"));
+    }
+
+    #[test]
+    fn snapshot_preserves_filter_and_selects_matching_download() {
+        let mut state = AppState::new();
+
+        state
+            .add_download(make_download_with_status(
+                "selected",
+                "selected.zip",
+                Status::Active,
+            ))
+            .unwrap();
+
+        state.set_filter(QueueFilter::Active);
+
+        state
+            .replace_downloads(vec![
+                make_download_with_status("selected", "selected.zip", Status::Paused),
+                make_download_with_status("active", "active.zip", Status::Active),
+            ])
+            .unwrap();
+
+        assert_eq!(state.filter(), QueueFilter::Active);
+        assert_eq!(state.selected_gid(), Some("active"));
+
+        assert_eq!(
+            state
+                .visible_downloads()
+                .map(|download| download.gid.as_str())
+                .collect::<Vec<_>>(),
+            vec!["active"]
+        );
+    }
+
+    #[test]
+    fn snapshot_does_not_reintroduce_removed_downloads() {
+        let mut state = AppState::new();
+
+        state
+            .add_download(make_download("removed", "removed.zip"))
+            .unwrap();
+
+        state.remove_download("removed").unwrap();
+
+        state
+            .replace_downloads(vec![make_download("removed", "removed.zip")])
+            .unwrap();
+
+        assert_eq!(state.download_count(), 0);
+        assert!(state.is_removed_gid("removed"));
     }
 }

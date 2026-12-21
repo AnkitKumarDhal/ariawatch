@@ -79,7 +79,7 @@ pub(super) fn handle(
             if let Some(group) = selected_group {
                 let collapsed = state.toggle_group(group);
 
-                let action = if collapsed { "collapsed" } else { "collapse" };
+                let action = if collapsed { "collapsed" } else { "expanded" };
 
                 ui.status_message = format!("{} group {action}", group.label());
             } else {
