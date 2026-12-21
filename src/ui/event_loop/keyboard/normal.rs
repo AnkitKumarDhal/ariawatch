@@ -20,7 +20,7 @@ pub(super) fn handle(
     history: &mut HistoryStore,
 ) -> Option<ExitChoice> {
     match key.code {
-        KeyCode::Esc if ui.focused_pane == DashboardPane::Queue => {
+        KeyCode::Esc if ui.focused_pane != DashboardPane::Queue => {
             ui.focused_pane = DashboardPane::Queue;
             ui.redraw_needed = true;
         }
