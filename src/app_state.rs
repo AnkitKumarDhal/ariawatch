@@ -116,6 +116,7 @@ pub struct AppState {
     first_seen_at: HashMap<String, String>,
     filter: QueueFilter,
     collapsed_groups: HashSet<QueueGroup>,
+    marked_gids: HashSet<String>,
 }
 
 impl AppState {
@@ -127,6 +128,7 @@ impl AppState {
             first_seen_at: HashMap::new(),
             filter: QueueFilter::All,
             collapsed_groups: HashSet::new(),
+            marked_gids: HashSet::new(),
         }
     }
 
@@ -138,6 +140,37 @@ impl AppState {
         self.downloads
             .iter()
             .find(|download| Some(download.gid.as_str()) == self.selected_gid())
+    }
+
+    pub fn is_marked(&self, gid: &str) -> bool {
+        self.marked_gids.contains(gid)
+    }
+
+    pub fn marked_count(&self) -> usize {
+        self.marked_gids.len()
+    }
+
+    pub fn marked_downloads(&self) -> impl Iterator<Item = &Download> + '_ {
+        self.downloads
+            .iter()
+            .filter(|download| self.marked_gids.contains(&download.gid))
+    }
+
+    pub fn toggle_mark(&mut self, gid: &str) -> Option<bool> {
+        if !self.downloads.iter().any(|download| download.gid == gid) {
+            return None;
+        }
+
+        if self.marked_gids.remove(gid) {
+            Some(false)
+        } else {
+            self.marked_gids.insert(gid.to_owned());
+            Some(true)
+        }
+    }
+
+    pub fn clear_marks(&mut self) {
+        self.marked_gids.clear();
     }
 
     pub fn filter(&self) -> QueueFilter {
@@ -298,6 +331,7 @@ impl AppState {
 
         self.downloads.remove(index);
         self.first_seen_at.remove(gid);
+        self.marked_gids.remove(gid);
 
         if was_selected {
             self.selected_gid = None;
@@ -347,6 +381,10 @@ impl AppState {
                     .first_seen_at
                     .insert(download.gid.clone(), timestamp.clone());
             }
+
+            if self.marked_gids.contains(&download.gid) {
+                replacement.marked_gids.insert(download.gid.clone());
+            }
         }
 
         if let Some(gid) = selected_gid
@@ -363,6 +401,7 @@ impl AppState {
         self.downloads = replacement.downloads;
         self.selected_gid = replacement.selected_gid;
         self.first_seen_at = replacement.first_seen_at;
+        self.marked_gids = replacement.marked_gids;
 
         Ok(())
     }
@@ -1100,5 +1139,74 @@ mod tests {
 
         assert_eq!(state.download_count(), 0);
         assert!(state.is_removed_gid("removed"));
+    }
+
+    #[test]
+    fn marking_a_download_does_not_change_cursor_selection() {
+        let mut state = AppState::new();
+
+        state.add_download(make_download("a", "first.zip")).unwrap();
+        state
+            .add_download(make_download("b", "second.zip"))
+            .unwrap();
+
+        assert_eq!(state.selected_gid(), Some("a"));
+
+        assert_eq!(state.toggle_mark("b"), Some(true));
+
+        assert_eq!(state.selected_gid(), Some("a"));
+        assert!(state.is_marked("b"));
+        assert_eq!(state.marked_count(), 1);
+
+        assert_eq!(state.toggle_mark("b"), Some(false));
+        assert!(!state.is_marked("b"));
+        assert_eq!(state.marked_count(), 0);
+    }
+
+    #[test]
+    fn removing_download_clears_its_mark() {
+        let mut state = AppState::new();
+
+        state.add_download(make_download("a", "first.zip")).unwrap();
+        state.toggle_mark("a");
+
+        state.remove_download("a").unwrap();
+
+        assert!(!state.is_marked("a"));
+        assert_eq!(state.marked_count(), 0);
+    }
+
+    #[test]
+    fn snapshot_preserves_marks_for_retained_downloads_only() {
+        let mut state = AppState::new();
+
+        state.add_download(make_download("a", "first.zip")).unwrap();
+        state
+            .add_download(make_download("b", "second.zip"))
+            .unwrap();
+
+        state.toggle_mark("a");
+        state.toggle_mark("b");
+
+        state
+            .replace_downloads(vec![make_download("a", "first-updated.zip")])
+            .unwrap();
+
+        assert_eq!(state.marked_count(), 1);
+        assert!(state.is_marked("a"));
+        assert!(!state.is_marked("b"));
+    }
+
+    #[test]
+    fn clearing_marks_does_not_clear_cursor_selection() {
+        let mut state = AppState::new();
+
+        state.add_download(make_download("a", "first.zip")).unwrap();
+        state.toggle_mark("a");
+
+        state.clear_marks();
+
+        assert_eq!(state.selected_gid(), Some("a"));
+        assert_eq!(state.marked_count(), 0);
     }
 }

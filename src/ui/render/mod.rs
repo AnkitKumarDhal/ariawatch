@@ -120,7 +120,20 @@ pub(super) fn draw(frame: &mut Frame<'_>, context: DrawContext<'_>) {
     }
 
     if let Some(pending) = pending_removal {
-        draw_remove_dialog(frame, Some(&pending.name), pending.delete_files, theme);
+        let download_names = pending
+            .downloads
+            .iter()
+            .take(3)
+            .map(|download| download.name.clone())
+            .collect::<Vec<_>>();
+
+        draw_remove_dialog(
+            frame,
+            pending.downloads.len(),
+            &download_names,
+            pending.delete_files,
+            theme,
+        );
     }
 
     if let Some(entries) = history_entries {

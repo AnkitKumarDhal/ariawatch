@@ -30,10 +30,15 @@ pub enum ExitChoice {
 
 // this is the struct that stores the details of the download that was requested to be removed
 #[derive(Debug, Clone)]
-struct PendingRemoval {
+struct PendingRemovalItem {
     gid: String,
     name: String,
     status: Status,
+}
+
+#[derive(Debug, Clone)]
+struct PendingRemoval {
+    downloads: Vec<PendingRemovalItem>,
     delete_files: bool,
 }
 

@@ -15,53 +15,85 @@ pub(super) fn handle(
                 return;
             };
 
-            let removal_result: Result<(String, usize, usize), String> = if pending.delete_files {
-                backend
-                    .remove_download_and_delete_files(&pending.gid, &pending.status)
-                    .map(|report| {
-                        let message = if report.failed_files == 0 {
-                            format!("Removed download; deleted {} file(s)", report.deleted_files)
-                        } else {
-                            format!(
-                                "Removed download; {} file deletion(s) failed (see logs)",
-                                report.failed_files
-                            )
-                        };
+            let total = pending.downloads.len();
 
-                        (message, report.deleted_files, report.failed_files)
-                    })
-            } else {
-                backend
-                    .remove_download(&pending.gid, &pending.status)
-                    .map(|()| (String::from("Removed download; files kept"), 0, 0))
-            };
+            let mut removed = 0;
+            let mut failed = 0;
+            let mut deleted_files = 0;
+            let mut failed_file_deletions = 0;
+            let mut history_failures = 0;
 
-            match removal_result {
-                Ok((message, deleted_files, failed_file_deletions)) => {
-                    if let Err(error) = state.remove_download(&pending.gid) {
-                        logging::error(&format!(
-                            "aria2 removal succeeded but local state update failed: {error}"
-                        ));
-                    }
+            for download in pending.downloads {
+                let result = if pending.delete_files {
+                    backend
+                        .remove_download_and_delete_files(&download.gid, &download.status)
+                        .map(|report| (report.deleted_files, report.failed_files))
+                } else {
+                    backend
+                        .remove_download(&download.gid, &download.status)
+                        .map(|()| (0, 0))
+                };
 
-                    match history.mark_removed(&pending.gid, deleted_files, failed_file_deletions) {
-                        Ok(()) => ui.status_message = message,
-                        Err(error) => {
+                match result {
+                    Ok((deleted, deletion_failures)) => {
+                        removed += 1;
+                        deleted_files += deleted;
+                        failed_file_deletions += deletion_failures;
+
+                        if let Err(error) = state.remove_download(&download.gid) {
                             logging::error(&format!(
-                                "Download was removed but history update failed: {error}"
+                                "aria2 removal succeeded but local state update failed for {}: {error}",
+                                download.gid
                             ));
-                            ui.status_message =
-                                String::from("Removed from aria2; history update failed");
+                        }
+
+                        if let Err(error) =
+                            history.mark_removed(&download.gid, deleted, deletion_failures)
+                        {
+                            history_failures += 1;
+                            logging::error(&format!(
+                                "Download {} was removed but its history update failed: {error}",
+                                download.gid
+                            ));
                         }
                     }
-                }
 
-                Err(error) => {
-                    logging::error(&format!("Download removal failed: {error}"));
-                    ui.status_message = String::from("Removal failed; see logs");
+                    Err(error) => {
+                        failed += 1;
+                        logging::error(&format!(
+                            "Download removal failed for {}: {error}",
+                            download.gid
+                        ));
+                    }
                 }
             }
 
+            let noun = if total == 1 { "download" } else { "downloads" };
+
+            let mut message = format!("Removed {removed}/{total} {noun}");
+
+            if pending.delete_files {
+                message.push_str(&format!("; {deleted_files} file(s) deleted"));
+            } else {
+                message.push_str("; files kept");
+            }
+
+            if failed > 0 {
+                message.push_str(&format!("; {failed} removal(s) failed"));
+            }
+
+            if failed_file_deletions > 0 {
+                message.push_str(&format!(
+                    "; {} file deletion(s) failed",
+                    failed_file_deletions
+                ));
+            }
+
+            if history_failures > 0 {
+                message.push_str(&format!("; {} history update(s) failed", history_failures));
+            }
+
+            ui.status_message = message;
             ui.pending_removal = None;
             ui.redraw_needed = true;
         }

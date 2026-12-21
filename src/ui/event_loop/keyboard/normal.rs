@@ -5,11 +5,80 @@ use crate::{
     domain::status::Status,
     history::HistoryStore,
     logging,
-    ui::{ExitChoice, PendingRemoval, event_loop::DashboardPane},
+    ui::{ExitChoice, PendingRemoval, PendingRemovalItem, event_loop::DashboardPane},
 };
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::style::Style;
 use ratatui_textarea::TextArea;
+
+fn operation_targets(state: &AppState) -> Vec<(String, Status)> {
+    if state.marked_count() > 0 {
+        state
+            .marked_downloads()
+            .map(|download| (download.gid.clone(), download.status))
+            .collect()
+    } else {
+        state
+            .selected_download()
+            .map(|download| vec![(download.gid.clone(), download.status)])
+            .unwrap_or_default()
+    }
+}
+
+fn pause_resume_targets(state: &AppState, backend: &dyn DownloadBackend, pause: bool) -> String {
+    let targets = operation_targets(state);
+
+    if targets.is_empty() {
+        return String::from("No download selected");
+    }
+
+    let total = targets.len();
+    let mut succeeded = 0;
+    let mut skipped = 0;
+    let mut failed = 0;
+
+    for (gid, status) in targets {
+        let result = if pause {
+            if status.is_active() || status == Status::Waiting {
+                backend.pause_download(&gid)
+            } else {
+                skipped += 1;
+                continue;
+            }
+        } else if status == Status::Paused {
+            backend.resume_download(&gid)
+        } else {
+            skipped += 1;
+            continue;
+        };
+
+        match result {
+            Ok(()) => succeeded += 1,
+            Err(error) => {
+                failed += 1;
+                logging::error(&format!(
+                    "Could not {} download {gid}: {error}",
+                    if pause { "pause" } else { "resume" }
+                ));
+            }
+        }
+    }
+
+    let action = if pause { "Paused" } else { "Resumed" };
+    let noun = if total == 1 { "download" } else { "downloads" };
+
+    let mut message = format!("{action} {succeeded}/{total} {noun}");
+
+    if skipped > 0 {
+        message.push_str(&format!("; {skipped} skipped"));
+    }
+
+    if failed > 0 {
+        message.push_str(&format!("; {failed} failed (see logs)"));
+    }
+
+    message
+}
 
 pub(super) fn handle(
     key: KeyEvent,
@@ -70,6 +139,38 @@ pub(super) fn handle(
             ui.redraw_needed = true;
         }
 
+        KeyCode::Char(' ') if ui.focused_pane == DashboardPane::Queue => {
+            let selected_gid = state
+                .selected_download()
+                .map(|download| download.gid.clone());
+
+            if let Some(gid) = selected_gid {
+                let marked = state.toggle_mark(&gid).unwrap_or(false);
+                ui.status_message = if marked {
+                    String::from("Marked download")
+                } else {
+                    String::from("Unmarked download")
+                };
+            } else {
+                ui.status_message = String::from("No download selected")
+            }
+
+            ui.redraw_needed = true
+        }
+
+        KeyCode::Char('u') if ui.focused_pane == DashboardPane::Queue => {
+            let count = state.marked_count();
+            state.clear_marks();
+
+            ui.status_message = if count == 0 {
+                String::from("No marked downloads")
+            } else {
+                format!("Cleared marks from {count} download(s)")
+            };
+
+            ui.redraw_needed = true;
+        }
+
         KeyCode::Char('c') if ui.focused_pane == DashboardPane::Queue => {
             let selected_group = state
                 .selected_download()
@@ -112,45 +213,12 @@ pub(super) fn handle(
         }
 
         KeyCode::Char('p') => {
-            let result = match state.selected_download() {
-                Some(download)
-                    if download.status.is_active()
-                        || matches!(&download.status, Status::Waiting) =>
-                {
-                    backend.pause_download(&download.gid)
-                }
-
-                Some(_) => Err(String::from("Selected download is not active or waiting")),
-
-                None => Err(String::from("No download selected")),
-            };
-
-            ui.status_message = operation_feedback(
-                result,
-                "Paused selected download",
-                "Pause selected download",
-            );
-
+            ui.status_message = pause_resume_targets(state, backend, true);
             ui.redraw_needed = true;
         }
 
         KeyCode::Char('r') => {
-            let result = match state.selected_download() {
-                Some(download) if matches!(&download.status, Status::Paused) => {
-                    backend.resume_download(&download.gid)
-                }
-
-                Some(_) => Err(String::from("Selected download is not paused")),
-
-                None => Err(String::from("No download selected")),
-            };
-
-            ui.status_message = operation_feedback(
-                result,
-                "Resumed selected download",
-                "Resume selected download",
-            );
-
+            ui.status_message = pause_resume_targets(state, backend, false);
             ui.redraw_needed = true;
         }
 
@@ -180,15 +248,34 @@ pub(super) fn handle(
             if delete_files && !managed_mode {
                 ui.status_message =
                     String::from("Deleting files is only available in managed mode");
-            } else if let Some(download) = state.selected_download() {
-                ui.pending_removal = Some(PendingRemoval {
-                    gid: download.gid.clone(),
-                    name: download.name.clone(),
-                    status: download.status,
-                    delete_files,
-                });
             } else {
-                ui.status_message = String::from("No download selected");
+                let mut downloads = state
+                    .marked_downloads()
+                    .map(|download| PendingRemovalItem {
+                        gid: download.gid.clone(),
+                        name: download.name.clone(),
+                        status: download.status,
+                    })
+                    .collect::<Vec<_>>();
+
+                if downloads.is_empty()
+                    && let Some(download) = state.selected_download()
+                {
+                    downloads.push(PendingRemovalItem {
+                        gid: download.gid.clone(),
+                        name: download.name.clone(),
+                        status: download.status,
+                    });
+                }
+
+                if downloads.is_empty() {
+                    ui.status_message = String::from("No download selected")
+                } else {
+                    ui.pending_removal = Some(PendingRemoval {
+                        downloads,
+                        delete_files,
+                    });
+                }
             }
 
             ui.redraw_needed = true;

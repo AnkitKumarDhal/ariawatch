@@ -212,30 +212,53 @@ pub(super) fn draw_add_dialog(frame: &mut Frame<'_>, input: &TextArea<'_>, theme
 // draws the remove download dialog
 pub(super) fn draw_remove_dialog(
     frame: &mut Frame<'_>,
-    download_name: Option<&str>,
+    download_count: usize,
+    download_names: &[String],
     delete_files: bool,
     theme: &Theme,
 ) {
-    let area = centered_rect(50, 28, frame.area());
+    let area = centered_rect(50, if download_count > 1 { 44 } else { 28 }, frame.area());
     frame.render_widget(Clear, area);
 
-    let title = if delete_files {
-        " Remove Download and Delete Files "
-    } else {
-        " Remove Download "
+    let title = match (download_count > 1, delete_files) {
+        (true, true) => " Remove Downloads and Delete Files ",
+        (true, false) => " Remove Downloads ",
+        (false, true) => " Remove Download and Delete File ",
+        (false, false) => " Remove Download ",
     };
 
     let warning = if delete_files {
         "Downloaded files in the managed directory will be permanently deleted."
     } else {
-        "The aria2 entry will be removed, but downloaded files will remain."
+        "The aria2 entries will be removed, but downloaded files will remain."
     };
 
-    let dialog = Paragraph::new(vec![
-        Line::from(format!(
+    let mut lines = Vec::new();
+
+    if download_count == 1 {
+        lines.push(Line::from(format!(
             "Selected: {}",
-            download_name.unwrap_or("No download selected")
-        )),
+            download_names
+                .first()
+                .map(String::as_str)
+                .unwrap_or("No download selected")
+        )));
+    } else {
+        lines.push(Line::from(format!("Selected: {download_count} downloads")));
+
+        for name in download_names {
+            lines.push(Line::from(format!("• {name}")));
+        }
+
+        if download_count > download_names.len() {
+            lines.push(Line::from(format!(
+                "... and {} more",
+                download_count - download_names.len()
+            )));
+        }
+    }
+
+    lines.extend([
         Line::from(""),
         Line::from(Span::styled(
             warning,
@@ -247,21 +270,23 @@ pub(super) fn draw_remove_dialog(
         )),
         Line::from(""),
         Line::from("Enter / Y: confirm    Esc / N: cancel"),
-    ])
-    .alignment(Alignment::Center)
-    .wrap(Wrap { trim: true })
-    .block(
-        Block::default()
-            .borders(Borders::ALL)
-            .border_style(Style::default().fg(theme.border))
-            .title(title)
-            .title_alignment(Alignment::Center)
-            .title_style(
-                Style::default()
-                    .fg(theme.accent)
-                    .add_modifier(Modifier::BOLD),
-            ),
-    );
+    ]);
+
+    let dialog = Paragraph::new(lines)
+        .alignment(Alignment::Center)
+        .wrap(Wrap { trim: true })
+        .block(
+            Block::default()
+                .borders(Borders::ALL)
+                .border_style(Style::default().fg(theme.border))
+                .title(title)
+                .title_alignment(Alignment::Center)
+                .title_style(
+                    Style::default()
+                        .fg(theme.accent)
+                        .add_modifier(Modifier::BOLD),
+                ),
+        );
 
     frame.render_widget(dialog, area);
 }
@@ -481,7 +506,7 @@ pub(super) fn draw_torrent_prep_dialog(
     let area = centered_rect(62, 36, frame.area());
     frame.render_widget(Clear, area);
 
-    let spinner_frames = ["|", "/", "-", "\\"];
+    let spinner_frames = ["|", "/", "—", "\\"];
     let elapsed = preparation.elapsed();
     let spinner_index = ((elapsed.as_millis() / 150) % 4) as usize;
     let spinner = spinner_frames[spinner_index];

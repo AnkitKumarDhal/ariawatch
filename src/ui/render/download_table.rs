@@ -115,6 +115,7 @@ struct DownloadRowOptions<'a> {
     show_progress: bool,
     show_speed: bool,
     show_remaining: bool,
+    is_marked: bool,
 }
 
 fn download_row(
@@ -147,10 +148,12 @@ fn download_row(
         download.name.clone()
     };
 
+    let mark_indicator = if options.is_marked { "[x]" } else { "[ ]" };
+
     let name = if is_selected {
-        format!("▶ {download_name}")
+        format!("▶ {mark_indicator} {download_name}")
     } else {
-        format!("  {download_name}")
+        format!(" {mark_indicator} {download_name}")
     };
 
     let status_style = match download.status {
@@ -326,6 +329,7 @@ fn draw_download_table(
                         show_progress,
                         show_speed,
                         show_remaining,
+                        is_marked: state.is_marked(&download.gid),
                     },
                     theme,
                 ));
@@ -352,6 +356,12 @@ fn draw_download_table(
         theme.border
     };
 
+    let marked_suffix = if state.marked_count() > 0 {
+        format!(" · {} marked", state.marked_count())
+    } else {
+        String::new()
+    };
+
     let table = Table::new(visible_rows, columns)
         .header(table_header)
         .column_spacing(1)
@@ -360,13 +370,14 @@ fn draw_download_table(
                 .borders(Borders::ALL)
                 .border_style(Style::default().fg(border_color))
                 .title(if state.filter() == QueueFilter::All {
-                    format!(" Downloads ({}) ", downloads.len())
+                    format!(" Downloads ({}){marked_suffix} ", downloads.len())
                 } else {
                     format!(
-                        " Downloads ({}/{} · {})",
+                        " Downloads ({}/{} · {}{})",
                         downloads.len(),
                         state.download_count(),
-                        state.filter().label()
+                        state.filter().label(),
+                        marked_suffix
                     )
                 })
                 .title_style(

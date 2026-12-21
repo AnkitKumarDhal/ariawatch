@@ -11,21 +11,21 @@ use ratatui::{
 fn shortcut_hint(width: u16, managed_mode: bool) -> &'static str {
     match (width, managed_mode) {
         (120.., true) => {
-            "a:add h:history f:files p:pause r:resume P/R:all x:rm X:delete+remove c:group C:all Tab:panes q:exit"
+            "Space:mark u:clear a:add h:hist f:files p/r:batch P/R:all x:rm X:delete c:group C:all Tab:panes q:exit"
         }
         (120.., false) => {
-            "a:add h:history f:files p:pause r:resume P/R:all x:remove c:group C:all Tab:panes q:quit"
+            "Space:mark u:clear a:add h:hist f:files p/r:batch P/R:all x:rm c:group C:all Tab:panes q:quit"
         }
         (110.., true) => {
-            "a:add h:hist f:files p:pause r:res P/R:all x:rm X:del c:group C:all Tab:panes q:exit"
+            "Sp:mark u:clr a:add h:hist f:files p/r:batch P/R:all x:rm X:del c:grp C:all Tab q:exit"
         }
         (110.., false) => {
-            "a:add h:hist f:files p:pause r:res P/R:all x:rm c:group C:all Tab:panes q:quit"
+            "Sp:mark u:clr a:add h:hist f:files p/r:batch P/R:all x:rm c:grp C:all Tab q:quit"
         }
-        (80.., true) => "a:add h:hist f:files p:pause x:rm [ ]:flt c:group Tab q:exit",
-        (80.., false) => "a:add h:hist f:files p:pause x:rm [ ]:flt c:group Tab q:quit",
-        (_, true) => "a:add h:hist [ ]:filter Tab:pane q:exit",
-        (_, false) => "a:add h:hist [ ]:filter Tab:pane q:quit",
+        (80.., true) => "Sp:mark u:clr a:add h:hist p/r:batch [ ]:flt x:rm c:grp q:exit",
+        (80.., false) => "Sp:mark u:clr a:add h:hist p/r:batch [ ]:flt x:rm c:grp q:quit",
+        (_, true) => "Sp:mark u:clr p/r:batch [ ]:flt x:rm q:exit",
+        (_, false) => "Sp:mark u:clr p/r:batch [ ]:flt x:rm q:quit",
     }
 }
 
@@ -89,8 +89,10 @@ mod tests {
 
         assert_eq!(text.chars().count(), 78);
         assert!(text.contains("3 active"));
-        assert!(text.starts_with(" Th"));
-        assert!(text.contains("c:group"));
+        assert!(text.starts_with(" T"));
+        assert!(text.contains("Sp:mark"));
+        assert!(text.contains("p/r:batch"));
+        assert!(text.contains("c:grp"));
         assert!(text.ends_with("q:exit"));
     }
 
@@ -98,10 +100,9 @@ mod tests {
     fn wide_terminal_shows_full_shortcuts() {
         let hint = shortcut_hint(120, true);
 
-        assert!(hint.contains("h:history"));
-        assert!(hint.contains("r:resume"));
-        assert!(hint.contains("X:delete+remove"));
-        assert!(hint.contains("c:group"));
+        assert!(hint.contains("Space:mark"));
+        assert!(hint.contains("u:clear"));
+        assert!(hint.contains("p/r:batch"));
         assert!(hint.contains("C:all"));
     }
 
@@ -109,11 +110,12 @@ mod tests {
     fn narrow_terminal_shows_filter_shortcuts() {
         assert_eq!(
             shortcut_hint(60, true),
-            "a:add h:hist [ ]:filter Tab:pane q:exit"
+            "Sp:mark u:clr p/r:batch [ ]:flt x:rm q:exit"
         );
+
         assert_eq!(
             shortcut_hint(60, false),
-            "a:add h:hist [ ]:filter Tab:pane q:quit"
+            "Sp:mark u:clr p/r:batch [ ]:flt x:rm q:quit"
         );
     }
 }
