@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use crate::{
     app_state::AppState,
     domain::status::Status,
@@ -55,16 +57,25 @@ fn detail_line(label: &str, value: &str, content_width: usize) -> String {
     )
 }
 
-pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, state: &AppState, theme: &Theme) {
+pub(super) fn draw(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    state: &AppState,
+    focused: bool,
+    selected_file_index: usize,
+    theme: &Theme,
+) {
     let selected_download = state.selected_download();
 
     let details_title = selected_download
-        .map(|download| format!(" Selected download: {} ", download.name))
-        .unwrap_or_else(|| String::from(" Selected download "));
+        .map(|download| format!(" Inspector: {} ", download.name))
+        .unwrap_or_else(|| String::from(" Inspector "));
+
+    let border_color = if focused { theme.accent } else { theme.border };
 
     let details_block = Block::default()
         .borders(Borders::ALL)
-        .border_style(Style::default().fg(theme.border))
+        .border_style(Style::default().fg(border_color))
         .title(details_title)
         .title_style(
             Style::default()
@@ -140,6 +151,30 @@ pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, state: &AppState, theme: &
                 "Speed: {}/s",
                 format_bytes(download.speed)
             )));
+        }
+
+        if download.files.len() > 1 {
+            let file_index = selected_file_index.min(download.files.len() - 1);
+            let file = &download.files[file_index];
+
+            let path = Path::new(&file.path);
+
+            let displayed_path = download
+                .directory
+                .as_deref()
+                .and_then(|directory| path.strip_prefix(directory).ok())
+                .unwrap_or(path);
+
+            let file_value = format!(
+                "{} · {} / {}",
+                displayed_path.display(),
+                format_bytes(file.downloaded),
+                format_bytes(file.size)
+            );
+
+            let label = format!("File: {}/{}: ", file_index + 1, download.files.len());
+
+            details.push(Line::from(detail_line(&label, &file_value, content_width)));
         }
 
         details.extend([

@@ -28,4 +28,6 @@ pub(super) fn handle(key: KeyEvent, ui: &mut LoopState, state: &AppState) {
 
         _ => {}
     }
+
+    ui.inspector_file_selection = ui.file_list_selection;
 }

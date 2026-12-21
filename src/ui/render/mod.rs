@@ -35,6 +35,8 @@ pub(super) struct DrawContext<'a> {
     pub(super) show_file_list: bool,
     pub(super) file_list_selection: usize,
     pub(super) queue_filter_focused: bool,
+    pub(super) inspector_focused: bool,
+    pub(super) inspector_file_selection: usize,
     pub(super) theme: &'a Theme,
 }
 
@@ -55,17 +57,16 @@ pub(super) fn draw(frame: &mut Frame<'_>, context: DrawContext<'_>) {
         show_file_list,
         file_list_selection,
         queue_filter_focused,
+        inspector_focused,
+        inspector_file_selection,
         theme,
     } = context;
 
     // different heights for torrent and normal DDLs
-    let info_height = if state
-        .selected_download()
-        .is_some_and(|download| download.torrent.is_some())
-    {
-        11
-    } else {
-        9
+    let info_height = match state.selected_download() {
+        Some(download) if download.files.len() > 1 => 12,
+        Some(download) if download.torrent.is_some() => 11,
+        _ => 9,
     };
 
     // 4 sections for the TUI
@@ -84,7 +85,14 @@ pub(super) fn draw(frame: &mut Frame<'_>, context: DrawContext<'_>) {
 
     // now comes the "more info" box on the download
     // the reason i call it the "more info" box is because i have no clue what its actually called :3
-    more_info::draw(frame, sections[2], state, theme);
+    more_info::draw(
+        frame,
+        sections[2],
+        state,
+        inspector_focused,
+        inspector_file_selection,
+        theme,
+    );
     footer::draw(
         frame,
         sections[3],

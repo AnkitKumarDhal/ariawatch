@@ -11,17 +11,17 @@ use ratatui::{
 fn shortcut_hint(width: u16, managed_mode: bool) -> &'static str {
     match (width, managed_mode) {
         (120.., true) => {
-            "a:add h:history f:files p:pause r:resume P/R:all x:remove X:delete+remove Tab:filters q: exit options"
+            "a:add h:history f:files p:pause r:resume P/R:all x:remove X:delete+remove Tab:panes q: exit options"
         }
         (120.., false) => {
-            "a:add h:history f:files p:pause r:resume P/R:all x:remove Tab:filters q: quit"
+            "a:add h:history f:files p:pause r:resume P/R:all x:remove Tab:panes q: quit"
         }
-        (110.., true) => "a:add h:hist f:files p:pause r:res P/R:all x:rm X:del Tab:filters q:exit",
-        (110.., false) => "a:add h:hist f:files p:pause r:res P/R:all x:rm Tab:filters q:quit",
-        (80.., true) => "a:add h:hist f:files p:pause x:rm [ ]:filter q:exit",
-        (80.., false) => "a:add h:hist f:files p:pause x:rm [ ]:filter q:quit",
-        (_, true) => "a:add h:hist [ ]:filter q:exit",
-        (_, false) => "a:add h:hist [ ]:filter q:quit",
+        (110.., true) => "a:add h:hist f:files p:pause r:res P/R:all x:rm X:del Tab:panes q:exit",
+        (110.., false) => "a:add h:hist f:files p:pause r:res P/R:all x:rm Tab:panes q:quit",
+        (80.., true) => "a:add h:hist f:files p:pause x:rm [ ]:filter Tab:pane q:exit",
+        (80.., false) => "a:add h:hist f:files p:pause x:rm [ ]:filter Tab:pane q:quit",
+        (_, true) => "a:add h:hist [ ]:filter Tab:pane q:exit",
+        (_, false) => "a:add h:hist [ ]:filter Tab:pane q:quit",
     }
 }
 
@@ -100,7 +100,13 @@ mod tests {
 
     #[test]
     fn narrow_terminal_shows_filter_shortcuts() {
-        assert_eq!(shortcut_hint(60, true), "a:add h:hist [ ]:filter q:exit");
-        assert_eq!(shortcut_hint(60, false), "a:add h:hist [ ]:filter q:quit");
+        assert_eq!(
+            shortcut_hint(60, true),
+            "a:add h:hist [ ]:filter Tab:pane q:exit"
+        );
+        assert_eq!(
+            shortcut_hint(60, false),
+            "a:add h:hist [ ]:filter Tab:pane q:quit"
+        );
     }
 }

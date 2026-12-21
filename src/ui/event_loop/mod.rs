@@ -13,6 +13,7 @@ use crate::{
         TorrentSelection,
         event_loop::{
             link_file_worker::{LinkFileWorker, LinkFileWorkerEvent},
+            state::DashboardPane,
             torrent_worker::{TorrentWorker, TorrentWorkerEvent},
         },
     },
@@ -75,6 +76,11 @@ pub(super) fn run(
     theme: &Theme,
 ) -> Result<ExitChoice, String> {
     let mut ui = LoopState::new();
+
+    let (terminal_width, _) = crossterm::terminal::size()
+        .map_err(|error| format!("Could not read terminal size: {error}"))?;
+    ui.filter_sidebar_visible = terminal_width >= 100;
+
     let torrent_worker = TorrentWorker::start(Arc::clone(backend))?;
     let link_file_worker = LinkFileWorker::start(Arc::clone(backend))?;
     let workers = EventWorkers {
@@ -236,6 +242,8 @@ pub(super) fn run(
         }
 
         if ui.redraw_needed {
+            ui.sync_inspector_section(state);
+
             terminal
                 .draw(|frame| {
                     draw(
@@ -254,7 +262,9 @@ pub(super) fn run(
                             torrent_preparation: ui.pending_torrent_preparation.as_ref(),
                             show_file_list: ui.show_file_list,
                             file_list_selection: ui.file_list_selection,
-                            queue_filter_focused: ui.queue_filter_focused,
+                            queue_filter_focused: ui.focused_pane == DashboardPane::Filters,
+                            inspector_focused: ui.focused_pane == DashboardPane::Inspector,
+                            inspector_file_selection: ui.inspector_file_selection,
                             theme,
                         },
                     )
@@ -285,7 +295,13 @@ pub(super) fn run(
                     }
                 }
 
-                Event::Resize(_, _) => {
+                Event::Resize(width, _) => {
+                    ui.filter_sidebar_visible = width >= 100;
+
+                    if !ui.filter_sidebar_visible && ui.focused_pane == DashboardPane::Queue {
+                        ui.focused_pane = DashboardPane::Queue;
+                    }
+
                     ui.redraw_needed = true;
                 }
 

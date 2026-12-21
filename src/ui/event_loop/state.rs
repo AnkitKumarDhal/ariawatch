@@ -1,9 +1,17 @@
 use ratatui_textarea::TextArea;
 
 use crate::{
+    app_state::AppState,
     history::HistoryEntry,
     ui::{PendingRemoval, TorrentPreparation, TorrentSelection},
 };
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum DashboardPane {
+    Queue,
+    Filters,
+    Inspector,
+}
 
 pub(super) struct LoopState {
     pub(super) status_message: String,
@@ -18,7 +26,10 @@ pub(super) struct LoopState {
     pub(super) history_selection: usize,
     pub(super) show_file_list: bool,
     pub(super) file_list_selection: usize,
-    pub(super) queue_filter_focused: bool,
+    pub(super) focused_pane: DashboardPane,
+    pub(super) filter_sidebar_visible: bool,
+    pub(super) inspector_file_selection: usize,
+    inspector_file_gid: Option<String>,
 }
 
 impl LoopState {
@@ -36,7 +47,218 @@ impl LoopState {
             history_selection: 0,
             show_file_list: false,
             file_list_selection: 0,
-            queue_filter_focused: false,
+            focused_pane: DashboardPane::Queue,
+            filter_sidebar_visible: false,
+            inspector_file_selection: 0,
+            inspector_file_gid: None,
         }
+    }
+
+    pub(super) fn focus_next_pane(&mut self) {
+        self.focused_pane = match self.focused_pane {
+            DashboardPane::Queue if self.filter_sidebar_visible => DashboardPane::Filters,
+            DashboardPane::Queue => DashboardPane::Inspector,
+            DashboardPane::Filters => DashboardPane::Inspector,
+            DashboardPane::Inspector => DashboardPane::Queue,
+        };
+    }
+
+    pub(super) fn focus_previous_pane(&mut self) {
+        self.focused_pane = match self.focused_pane {
+            DashboardPane::Queue => DashboardPane::Inspector,
+            DashboardPane::Filters => DashboardPane::Queue,
+            DashboardPane::Inspector if self.filter_sidebar_visible => DashboardPane::Filters,
+            DashboardPane::Inspector => DashboardPane::Queue,
+        };
+    }
+
+    pub(super) fn sync_inspector_section(&mut self, state: &AppState) {
+        let selected_gid = state
+            .selected_download()
+            .map(|download| download.gid.clone());
+
+        if self.inspector_file_gid != selected_gid {
+            self.inspector_file_gid = selected_gid;
+            self.inspector_file_selection = 0;
+        }
+
+        let file_count = state
+            .selected_download()
+            .map(|download| download.files.len())
+            .unwrap_or(0);
+
+        self.inspector_file_selection = self
+            .inspector_file_selection
+            .min(file_count.saturating_sub(1));
+    }
+
+    pub(super) fn move_inspector_files(&mut self, state: &AppState, forward: bool) {
+        self.sync_inspector_section(state);
+
+        let file_count = state
+            .selected_download()
+            .map(|download| download.files.len())
+            .unwrap_or(0);
+
+        if file_count < 2 {
+            return;
+        }
+
+        self.inspector_file_selection = if forward {
+            (self.inspector_file_selection + 1) % file_count
+        } else if self.inspector_file_selection == 0 {
+            file_count - 1
+        } else {
+            self.inspector_file_selection - 1
+        };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{DashboardPane, LoopState};
+    use crate::{
+        app_state::AppState,
+        domain::{
+            download::{Download, DownloadFile},
+            status::Status,
+        },
+    };
+
+    fn state_with_multiple_files() -> AppState {
+        let mut state = AppState::new();
+
+        state
+            .add_download(Download {
+                gid: String::from("0123456789abcdef"),
+                name: String::from("Example Torrent"),
+                size: 3072,
+                downloaded: 1024,
+                speed: 128,
+                status: Status::Active,
+                files: vec![
+                    DownloadFile {
+                        path: String::from("/downloads/one.mkv"),
+                        size: 1024,
+                        downloaded: 512,
+                    },
+                    DownloadFile {
+                        path: String::from("/downloads/two.mkv"),
+                        size: 2048,
+                        downloaded: 512,
+                    },
+                    DownloadFile {
+                        path: String::from("/downloads/three.mkv"),
+                        size: 4096,
+                        downloaded: 0,
+                    },
+                ],
+                torrent: None,
+                directory: Some(String::from("/downloads")),
+                source_url: None,
+                error_message: None,
+            })
+            .unwrap();
+
+        state
+    }
+
+    #[test]
+    fn pane_focus_cycles_when_filter_sidebar_is_visible() {
+        let mut state = LoopState::new();
+        state.filter_sidebar_visible = true;
+
+        state.focus_next_pane();
+        assert_eq!(state.focused_pane, DashboardPane::Filters);
+
+        state.focus_next_pane();
+        assert_eq!(state.focused_pane, DashboardPane::Inspector);
+
+        state.focus_next_pane();
+        assert_eq!(state.focused_pane, DashboardPane::Queue);
+    }
+
+    #[test]
+    fn pane_focus_skips_hidden_filter_sidebar() {
+        let mut state = LoopState::new();
+
+        state.focus_next_pane();
+        assert_eq!(state.focused_pane, DashboardPane::Inspector);
+
+        state.focus_next_pane();
+        assert_eq!(state.focused_pane, DashboardPane::Queue);
+    }
+
+    #[test]
+    fn reverse_pane_navigation_works() {
+        let mut state = LoopState::new();
+        state.filter_sidebar_visible = true;
+
+        state.focus_previous_pane();
+        assert_eq!(state.focused_pane, DashboardPane::Inspector);
+
+        state.focus_previous_pane();
+        assert_eq!(state.focused_pane, DashboardPane::Filters);
+
+        state.focus_previous_pane();
+        assert_eq!(state.focused_pane, DashboardPane::Queue);
+    }
+
+    #[test]
+    fn inspector_file_selection_moves_and_wraps() {
+        let app = state_with_multiple_files();
+        let mut ui = LoopState::new();
+
+        ui.sync_inspector_section(&app);
+
+        assert_eq!(ui.inspector_file_selection, 0);
+
+        ui.move_inspector_files(&app, true);
+        assert_eq!(ui.inspector_file_selection, 1);
+
+        ui.move_inspector_files(&app, true);
+        assert_eq!(ui.inspector_file_selection, 2);
+
+        ui.move_inspector_files(&app, true);
+        assert_eq!(ui.inspector_file_selection, 0);
+
+        ui.move_inspector_files(&app, false);
+        assert_eq!(ui.inspector_file_selection, 2);
+    }
+
+    #[test]
+    fn inspector_file_selection_resets_when_download_changes() {
+        let mut app = state_with_multiple_files();
+        let mut ui = LoopState::new();
+
+        ui.move_inspector_files(&app, true);
+        ui.move_inspector_files(&app, true);
+
+        assert_eq!(ui.inspector_file_selection, 2);
+
+        app.select_next();
+        app.add_download(Download {
+            gid: String::from("fedcba9876543210"),
+            name: String::from("Another Torrent"),
+            size: 1024,
+            downloaded: 0,
+            speed: 0,
+            status: Status::Waiting,
+            files: vec![DownloadFile {
+                path: String::from("/downloads/another.mkv"),
+                size: 1024,
+                downloaded: 0,
+            }],
+            torrent: None,
+            directory: Some(String::from("/downloads")),
+            source_url: None,
+            error_message: None,
+        })
+        .unwrap();
+
+        app.select_next();
+        ui.sync_inspector_section(&app);
+
+        assert_eq!(ui.inspector_file_selection, 0);
     }
 }

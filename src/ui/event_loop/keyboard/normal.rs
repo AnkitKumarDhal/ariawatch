@@ -5,7 +5,7 @@ use crate::{
     domain::status::Status,
     history::HistoryStore,
     logging,
-    ui::{ExitChoice, PendingRemoval},
+    ui::{ExitChoice, PendingRemoval, event_loop::DashboardPane},
 };
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::style::Style;
@@ -20,28 +20,43 @@ pub(super) fn handle(
     history: &mut HistoryStore,
 ) -> Option<ExitChoice> {
     match key.code {
-        KeyCode::Esc if ui.queue_filter_focused => {
-            ui.queue_filter_focused = false;
+        KeyCode::Esc if ui.focused_pane == DashboardPane::Queue => {
+            ui.focused_pane = DashboardPane::Queue;
             ui.redraw_needed = true;
         }
 
         KeyCode::Tab => {
-            ui.queue_filter_focused = !ui.queue_filter_focused;
+            ui.focus_next_pane();
             ui.redraw_needed = true;
         }
 
-        KeyCode::Enter if ui.queue_filter_focused => {
-            ui.queue_filter_focused = false;
+        KeyCode::BackTab => {
+            ui.focus_previous_pane();
             ui.redraw_needed = true;
         }
 
-        KeyCode::Down | KeyCode::Char('j') if ui.queue_filter_focused => {
+        KeyCode::Enter if ui.focused_pane != DashboardPane::Queue => {
+            ui.focused_pane = DashboardPane::Queue;
+            ui.redraw_needed = true;
+        }
+
+        KeyCode::Down | KeyCode::Char('j') if ui.focused_pane == DashboardPane::Filters => {
             state.select_next_filter();
             ui.redraw_needed = true;
         }
 
-        KeyCode::Up | KeyCode::Char('k') if ui.queue_filter_focused => {
+        KeyCode::Up | KeyCode::Char('k') if ui.focused_pane == DashboardPane::Filters => {
             state.select_previous_filter();
+            ui.redraw_needed = true;
+        }
+
+        KeyCode::Down | KeyCode::Char('j') if ui.focused_pane == DashboardPane::Inspector => {
+            ui.move_inspector_files(state, true);
+            ui.redraw_needed = true;
+        }
+
+        KeyCode::Up | KeyCode::Char('k') if ui.focused_pane == DashboardPane::Inspector => {
+            ui.move_inspector_files(state, false);
             ui.redraw_needed = true;
         }
 
@@ -158,7 +173,8 @@ pub(super) fn handle(
             match state.selected_download() {
                 Some(download) if !download.files.is_empty() => {
                     ui.show_file_list = true;
-                    ui.file_list_selection = 0;
+                    ui.file_list_selection =
+                        ui.inspector_file_selection.min(download.files.len() - 1);
                 }
 
                 Some(_) => {
