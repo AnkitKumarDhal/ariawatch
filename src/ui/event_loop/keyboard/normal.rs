@@ -171,6 +171,26 @@ pub(super) fn handle(
             ui.redraw_needed = true;
         }
 
+        KeyCode::Char('s') if ui.focused_pane == DashboardPane::Queue => {
+            state.cycle_sort_mode(false);
+            ui.status_message = format!("Sort: {}", state.sort_mode().label());
+            ui.redraw_needed = true;
+        }
+
+        KeyCode::Char('S') if ui.focused_pane == DashboardPane::Queue => {
+            state.cycle_sort_mode(true);
+            ui.status_message = format!("Sort: {}", state.sort_mode().label());
+            ui.redraw_needed = true;
+        }
+
+        KeyCode::Char('/') if ui.focused_pane == DashboardPane::Queue => {
+            let mut input = TextArea::new(vec![state.search_query().to_owned()]);
+            input.set_cursor_line_style(Style::default());
+
+            ui.search_input = Some(input);
+            ui.redraw_needed = true;
+        }
+
         KeyCode::Char('c') if ui.focused_pane == DashboardPane::Queue => {
             let selected_group = state
                 .selected_download()

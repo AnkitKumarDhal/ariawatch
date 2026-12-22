@@ -1,6 +1,9 @@
 // Manages download state for the application
 use crate::domain::{download::Download, status::Status};
-use std::collections::{HashMap, HashSet};
+use std::{
+    cmp::Ordering,
+    collections::{HashMap, HashSet},
+};
 
 fn queue_status_rank(status: Status) -> u8 {
     match status {
@@ -10,6 +13,16 @@ fn queue_status_rank(status: Status) -> u8 {
         Status::Complete => 3,
         Status::Error => 4,
         Status::Removed => 5,
+    }
+}
+
+fn compare_added(left: Option<&String>, right: Option<&String>, newest_first: bool) -> Ordering {
+    match (left, right) {
+        (Some(left), Some(right)) if newest_first => right.cmp(left),
+        (Some(left), Some(right)) => left.cmp(right),
+        (Some(_), None) => Ordering::Less,
+        (None, Some(_)) => Ordering::Greater,
+        (None, None) => Ordering::Equal,
     }
 }
 
@@ -108,6 +121,33 @@ impl QueueGroup {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum QueueSortMode {
+    #[default]
+    AddedNewest,
+    AddedOldest,
+    NameAscending,
+    SizeDescending,
+}
+
+impl QueueSortMode {
+    pub const ALL: [Self; 4] = [
+        Self::AddedNewest,
+        Self::AddedOldest,
+        Self::NameAscending,
+        Self::SizeDescending,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::AddedNewest => "Added newest",
+            Self::AddedOldest => "Added oldest",
+            Self::NameAscending => "Name A-Z",
+            Self::SizeDescending => "Size largest",
+        }
+    }
+}
+
 // In-memory collection of downloads, tracked by AriaWatch
 pub struct AppState {
     downloads: Vec<Download>,
@@ -117,6 +157,8 @@ pub struct AppState {
     filter: QueueFilter,
     collapsed_groups: HashSet<QueueGroup>,
     marked_gids: HashSet<String>,
+    search_query: String,
+    sort_mode: QueueSortMode,
 }
 
 impl AppState {
@@ -129,6 +171,8 @@ impl AppState {
             filter: QueueFilter::All,
             collapsed_groups: HashSet::new(),
             marked_gids: HashSet::new(),
+            search_query: String::new(),
+            sort_mode: QueueSortMode::default(),
         }
     }
 
@@ -179,32 +223,54 @@ impl AppState {
 
     pub fn filtered_downloads(&self) -> impl Iterator<Item = &Download> + '_ {
         let filter = self.filter;
+        let query = self.search_query.to_lowercase();
 
-        self.downloads
-            .iter()
-            .filter(move |download| filter.matches(download.status))
+        self.downloads.iter().filter(move |download| {
+            filter.matches(download.status) && Self::matches_search(download, &query)
+        })
     }
 
     pub fn visible_downloads(&self) -> impl Iterator<Item = &Download> + '_ {
         let filter = self.filter;
+        let query = self.search_query.to_lowercase();
         let collapsed_groups = &self.collapsed_groups;
 
         self.downloads.iter().filter(move |download| {
             filter.matches(download.status)
+                && Self::matches_search(download, &query)
                 && !collapsed_groups.contains(&QueueGroup::from_status(download.status))
         })
     }
 
     pub fn filter_count(&self, filter: QueueFilter) -> usize {
+        let query = self.search_query.to_lowercase();
+
         self.downloads
             .iter()
-            .filter(|download| filter.matches(download.status))
+            .filter(|download| {
+                filter.matches(download.status) && Self::matches_search(download, &query)
+            })
             .count()
     }
 
     pub fn set_filter(&mut self, filter: QueueFilter) {
         self.filter = filter;
         self.ensure_selection_visible();
+    }
+
+    pub fn search_query(&self) -> &str {
+        &self.search_query
+    }
+
+    pub fn set_search_query(&mut self, query: String) {
+        self.search_query = query.trim().to_owned();
+        self.ensure_selection_visible();
+    }
+
+    fn matches_search(download: &Download, query: &str) -> bool {
+        query.is_empty()
+            || download.name.to_lowercase().contains(query)
+            || download.gid.to_ascii_lowercase().contains(query)
     }
 
     pub fn select_next_filter(&mut self) {
@@ -226,10 +292,14 @@ impl AppState {
     }
 
     fn ensure_selection_visible(&mut self) {
+        let query = self.search_query.to_lowercase();
+
         let current_is_visible = self.selected_gid().is_some_and(|gid| {
-            self.downloads
-                .iter()
-                .any(|download| download.gid == gid && self.filter.matches(download.status))
+            self.downloads.iter().any(|download| {
+                download.gid == gid
+                    && self.filter.matches(download.status)
+                    && Self::matches_search(download, &query)
+            })
         });
 
         if current_is_visible {
@@ -366,6 +436,8 @@ impl AppState {
         let selected_gid = self.selected_gid.clone();
         let mut replacement = Self::new();
         replacement.filter = self.filter();
+        replacement.search_query = self.search_query.clone();
+        replacement.sort_mode = self.sort_mode;
         replacement.removed_gids = self.removed_gids.clone();
         replacement.collapsed_groups = self.collapsed_groups.clone();
 
@@ -447,16 +519,27 @@ impl AppState {
 
     pub fn sort_queue(&mut self) {
         let timestamps = &self.first_seen_at;
+        let sort_mode = self.sort_mode;
 
         self.downloads.sort_by(|left, right| {
-            queue_status_rank(left.status)
-                .cmp(&queue_status_rank(right.status))
-                .then_with(|| {
-                    let left_timestamp = timestamps.get(&left.gid);
-                    let right_timestamp = timestamps.get(&right.gid);
+            let status_order = queue_status_rank(left.status).cmp(&queue_status_rank(right.status));
 
-                    right_timestamp.cmp(&left_timestamp)
-                })
+            let sort_order = match sort_mode {
+                QueueSortMode::AddedNewest => {
+                    compare_added(timestamps.get(&left.gid), timestamps.get(&right.gid), true)
+                }
+                QueueSortMode::AddedOldest => {
+                    compare_added(timestamps.get(&left.gid), timestamps.get(&right.gid), false)
+                }
+                QueueSortMode::NameAscending => {
+                    left.name.to_lowercase().cmp(&right.name.to_lowercase())
+                }
+                QueueSortMode::SizeDescending => right.size.cmp(&left.size),
+            };
+
+            status_order
+                .then(sort_order)
+                .then_with(|| left.gid.cmp(&right.gid))
         });
     }
 
@@ -477,6 +560,26 @@ impl AppState {
     pub fn expand_all_groups(&mut self) {
         self.collapsed_groups.clear();
         self.ensure_selection_visible();
+    }
+
+    pub fn sort_mode(&self) -> QueueSortMode {
+        self.sort_mode
+    }
+
+    pub fn cycle_sort_mode(&mut self, reverse: bool) {
+        let current = QueueSortMode::ALL
+            .iter()
+            .position(|mode| *mode == self.sort_mode)
+            .unwrap_or(0);
+
+        let next = if reverse {
+            (current + QueueSortMode::ALL.len() - 1) % QueueSortMode::ALL.len()
+        } else {
+            (current + 1) % QueueSortMode::ALL.len()
+        };
+
+        self.sort_mode = QueueSortMode::ALL[next];
+        self.sort_queue();
     }
 }
 
@@ -1208,5 +1311,241 @@ mod tests {
 
         assert_eq!(state.selected_gid(), Some("a"));
         assert_eq!(state.marked_count(), 0);
+    }
+
+    #[test]
+    fn search_matches_download_names_case_insensitively() {
+        let mut state = AppState::new();
+
+        state
+            .add_download(make_download("a", "Example.zip"))
+            .unwrap();
+        state
+            .add_download(make_download("b", "Another.zip"))
+            .unwrap();
+
+        state.set_search_query(String::from("EXAMPLE"));
+
+        assert_eq!(
+            state
+                .filtered_downloads()
+                .map(|download| download.gid.as_str())
+                .collect::<Vec<_>>(),
+            vec!["a"]
+        );
+    }
+
+    #[test]
+    fn search_matches_download_gid() {
+        let mut state = AppState::new();
+
+        state
+            .add_download(make_download("0123456789abcdef", "example.zip"))
+            .unwrap();
+
+        state.set_search_query(String::from("ABCDEF"));
+
+        assert_eq!(state.filtered_downloads().count(), 1);
+    }
+
+    #[test]
+    fn search_and_status_filter_are_combined() {
+        let mut state = AppState::new();
+
+        state
+            .add_download(make_download_with_status(
+                "a",
+                "example-active.zip",
+                Status::Active,
+            ))
+            .unwrap();
+
+        state
+            .add_download(make_download_with_status(
+                "b",
+                "example-paused.zip",
+                Status::Paused,
+            ))
+            .unwrap();
+
+        state.set_search_query(String::from("example"));
+        state.set_filter(QueueFilter::Active);
+
+        assert_eq!(state.filtered_downloads().count(), 1);
+        assert_eq!(state.filter_count(QueueFilter::Active), 1);
+        assert_eq!(state.filter_count(QueueFilter::Paused), 1);
+        assert_eq!(state.filter_count(QueueFilter::All), 2);
+    }
+
+    #[test]
+    fn changing_search_moves_selection_to_a_matching_download() {
+        let mut state = AppState::new();
+
+        state.add_download(make_download("a", "alpha.zip")).unwrap();
+        state.add_download(make_download("b", "beta.zip")).unwrap();
+
+        assert_eq!(state.selected_gid(), Some("a"));
+
+        state.set_search_query(String::from("beta"));
+
+        assert_eq!(state.selected_gid(), Some("b"));
+        assert_eq!(state.visible_downloads().count(), 1);
+    }
+
+    #[test]
+    fn clearing_search_restores_all_matching_downloads() {
+        let mut state = AppState::new();
+
+        state.add_download(make_download("a", "alpha.zip")).unwrap();
+        state.add_download(make_download("b", "beta.zip")).unwrap();
+
+        state.set_search_query(String::from("alpha"));
+        assert_eq!(state.filtered_downloads().count(), 1);
+
+        state.set_search_query(String::new());
+
+        assert_eq!(state.filtered_downloads().count(), 2);
+    }
+
+    #[test]
+    fn sort_modes_cycle_forward_and_wrap() {
+        let mut state = AppState::new();
+
+        assert_eq!(state.sort_mode(), QueueSortMode::AddedNewest);
+
+        state.cycle_sort_mode(false);
+        assert_eq!(state.sort_mode(), QueueSortMode::AddedOldest);
+
+        state.cycle_sort_mode(false);
+        assert_eq!(state.sort_mode(), QueueSortMode::NameAscending);
+
+        state.cycle_sort_mode(false);
+        assert_eq!(state.sort_mode(), QueueSortMode::SizeDescending);
+
+        state.cycle_sort_mode(false);
+        assert_eq!(state.sort_mode(), QueueSortMode::AddedNewest);
+    }
+
+    #[test]
+    fn sort_modes_cycle_backward() {
+        let mut state = AppState::new();
+
+        state.cycle_sort_mode(true);
+
+        assert_eq!(state.sort_mode(), QueueSortMode::SizeDescending);
+    }
+
+    #[test]
+    fn name_sort_is_case_insensitive_and_preserves_status_precedence() {
+        let mut state = AppState::new();
+
+        state
+            .add_download(make_download_with_status("z", "Zulu.zip", Status::Active))
+            .unwrap();
+
+        state
+            .add_download(make_download_with_status("a", "alpha.zip", Status::Active))
+            .unwrap();
+
+        state
+            .add_download(make_download_with_status(
+                "paused",
+                "AAA.zip",
+                Status::Paused,
+            ))
+            .unwrap();
+
+        state.cycle_sort_mode(false);
+        state.cycle_sort_mode(false);
+
+        let gids = state
+            .downloads()
+            .iter()
+            .map(|download| download.gid.as_str())
+            .collect::<Vec<_>>();
+
+        assert_eq!(gids, vec!["a", "z", "paused"]);
+    }
+
+    #[test]
+    fn size_sort_orders_largest_downloads_first() {
+        let mut state = AppState::new();
+
+        let mut small = make_download_with_status("small", "small.zip", Status::Active);
+        small.size = 100;
+
+        let mut large = make_download_with_status("large", "large.zip", Status::Active);
+        large.size = 900;
+
+        let mut medium = make_download_with_status("medium", "medium.zip", Status::Active);
+        medium.size = 500;
+
+        state.add_download(small).unwrap();
+        state.add_download(large).unwrap();
+        state.add_download(medium).unwrap();
+
+        for _ in 0..3 {
+            state.cycle_sort_mode(false);
+        }
+
+        assert_eq!(
+            state
+                .downloads()
+                .iter()
+                .map(|download| download.gid.as_str())
+                .collect::<Vec<_>>(),
+            vec!["large", "medium", "small"]
+        );
+    }
+
+    #[test]
+    fn oldest_added_sort_keeps_missing_timestamps_last() {
+        let mut state = AppState::new();
+
+        state
+            .add_download(make_download("unknown", "unknown.zip"))
+            .unwrap();
+        state
+            .add_download(make_download("older", "older.zip"))
+            .unwrap();
+        state
+            .add_download(make_download("newer", "newer.zip"))
+            .unwrap();
+
+        state.set_first_seen_at("older", String::from("2026-12-19 10:00:00"));
+        state.set_first_seen_at("newer", String::from("2026-12-20 10:00:00"));
+
+        state.cycle_sort_mode(false);
+
+        assert_eq!(
+            state
+                .downloads()
+                .iter()
+                .map(|download| download.gid.as_str())
+                .collect::<Vec<_>>(),
+            vec!["older", "newer", "unknown"]
+        );
+    }
+
+    #[test]
+    fn snapshot_preserves_search_and_sort_settings() {
+        let mut state = AppState::new();
+
+        state.add_download(make_download("a", "alpha.zip")).unwrap();
+        state.add_download(make_download("b", "beta.zip")).unwrap();
+
+        state.set_search_query(String::from("alpha"));
+        state.cycle_sort_mode(false);
+
+        state
+            .replace_downloads(vec![
+                make_download("a", "alpha-updated.zip"),
+                make_download("b", "beta.zip"),
+            ])
+            .unwrap();
+
+        assert_eq!(state.search_query(), "alpha");
+        assert_eq!(state.sort_mode(), QueueSortMode::AddedOldest);
+        assert_eq!(state.filtered_downloads().count(), 1);
     }
 }

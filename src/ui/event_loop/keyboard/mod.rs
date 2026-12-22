@@ -15,6 +15,7 @@ mod file_list;
 mod history;
 mod normal;
 mod removal;
+mod search;
 mod torrent_selection;
 
 pub(super) fn handle_key(
@@ -34,6 +35,8 @@ pub(super) fn handle_key(
         torrent_selection::handle(key, ui, workers.torrent);
     } else if ui.pending_removal.is_some() {
         removal::handle(key, ui, state, backend, history);
+    } else if ui.search_input.is_some() {
+        search::handle(key, ui, state);
     } else if ui.history_view.is_some() {
         history::handle(key, ui, history);
     } else if ui.add_input.is_some() {

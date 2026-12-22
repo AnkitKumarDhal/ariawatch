@@ -362,6 +362,14 @@ fn draw_download_table(
         String::new()
     };
 
+    let sort_suffix = format!(" · {}", state.sort_mode().label());
+
+    let search_suffix = if state.search_query().is_empty() {
+        String::new()
+    } else {
+        format!(" · /{}", state.search_query())
+    };
+
     let table = Table::new(visible_rows, columns)
         .header(table_header)
         .column_spacing(1)
@@ -370,14 +378,16 @@ fn draw_download_table(
                 .borders(Borders::ALL)
                 .border_style(Style::default().fg(border_color))
                 .title(if state.filter() == QueueFilter::All {
-                    format!(" Downloads ({}){marked_suffix} ", downloads.len())
+                    format!(
+                        " Downloads ({}){marked_suffix}{sort_suffix}{search_suffix} ",
+                        downloads.len()
+                    )
                 } else {
                     format!(
-                        " Downloads ({}/{} · {}{})",
+                        " Downloads ({}/{} · {}){marked_suffix}{sort_suffix}{search_suffix}",
                         downloads.len(),
                         state.download_count(),
                         state.filter().label(),
-                        marked_suffix
                     )
                 })
                 .title_style(

@@ -209,6 +209,47 @@ pub(super) fn draw_add_dialog(frame: &mut Frame<'_>, input: &TextArea<'_>, theme
     frame.render_widget(instructions, sections[5]);
 }
 
+// draws the search dialog
+pub(super) fn draw_search_dialog(frame: &mut Frame<'_>, input: &TextArea<'_>, theme: &Theme) {
+    let area = centered_rect(60, 32, frame.area());
+    frame.render_widget(Clear, area);
+
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(theme.border))
+        .title(" Search Downloads ")
+        .title_alignment(Alignment::Center)
+        .title_style(
+            Style::default()
+                .fg(theme.accent)
+                .add_modifier(Modifier::BOLD),
+        );
+
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+
+    let sections = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(1),
+            Constraint::Length(3),
+            Constraint::Length(1),
+        ])
+        .split(inner);
+
+    frame.render_widget(Paragraph::new("Match download name or GID"), sections[0]);
+
+    let input_block = Block::default()
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(theme.accent));
+
+    let input_inner = input_block.inner(sections[1]);
+    frame.render_widget(input_block, sections[1]);
+    frame.render_widget(input, input_inner);
+
+    frame.render_widget(Paragraph::new("Enter: apply    Esc: cancel"), sections[2]);
+}
+
 // draws the remove download dialog
 pub(super) fn draw_remove_dialog(
     frame: &mut Frame<'_>,
@@ -506,7 +547,7 @@ pub(super) fn draw_torrent_prep_dialog(
     let area = centered_rect(62, 36, frame.area());
     frame.render_widget(Clear, area);
 
-    let spinner_frames = ["|", "/", "—", "\\"];
+    let spinner_frames = ["|", "/", "-", "\\"];
     let elapsed = preparation.elapsed();
     let spinner_index = ((elapsed.as_millis() / 150) % 4) as usize;
     let spinner = spinner_frames[spinner_index];

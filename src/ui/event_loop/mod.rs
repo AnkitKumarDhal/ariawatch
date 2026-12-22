@@ -261,6 +261,7 @@ pub(super) fn run(
                             torrent_selection: ui.pending_torrent_selection.as_ref(),
                             torrent_preparation: ui.pending_torrent_preparation.as_ref(),
                             show_file_list: ui.show_file_list,
+                            search_input: ui.search_input.as_ref(),
                             file_list_selection: ui.file_list_selection,
                             queue_filter_focused: ui.focused_pane == DashboardPane::Filters,
                             queue_focused: ui.focused_pane == DashboardPane::Queue,

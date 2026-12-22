@@ -12,7 +12,10 @@ use super::{
 use crate::{
     app_state::AppState,
     history::HistoryEntry,
-    ui::{Theme, TorrentPreparation, TorrentSelection, dialogs::draw_download_files_dialog},
+    ui::{
+        Theme, TorrentPreparation, TorrentSelection,
+        dialogs::{draw_download_files_dialog, draw_search_dialog},
+    },
 };
 use ratatui::{
     Frame,
@@ -34,6 +37,7 @@ pub(super) struct DrawContext<'a> {
     pub(super) torrent_preparation: Option<&'a TorrentPreparation>,
     pub(super) show_file_list: bool,
     pub(super) file_list_selection: usize,
+    pub(super) search_input: Option<&'a TextArea<'static>>,
     pub(super) queue_filter_focused: bool,
     pub(super) queue_focused: bool,
     pub(super) inspector_focused: bool,
@@ -56,6 +60,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, context: DrawContext<'_>) {
         torrent_selection,
         torrent_preparation,
         show_file_list,
+        search_input,
         file_list_selection,
         queue_filter_focused,
         queue_focused,
@@ -117,6 +122,10 @@ pub(super) fn draw(frame: &mut Frame<'_>, context: DrawContext<'_>) {
 
     if let Some(input) = add_input {
         draw_add_dialog(frame, input, theme);
+    }
+
+    if let Some(input) = search_input {
+        draw_search_dialog(frame, input, theme);
     }
 
     if let Some(pending) = pending_removal {

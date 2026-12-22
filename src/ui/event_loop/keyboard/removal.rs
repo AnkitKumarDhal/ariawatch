@@ -24,13 +24,20 @@ pub(super) fn handle(
             let mut history_failures = 0;
 
             for download in pending.downloads {
+                let current_status = state
+                    .downloads()
+                    .iter()
+                    .find(|current| current.gid == download.gid)
+                    .map(|current| current.status)
+                    .unwrap_or(download.status);
+
                 let result = if pending.delete_files {
                     backend
-                        .remove_download_and_delete_files(&download.gid, &download.status)
+                        .remove_download_and_delete_files(&download.gid, &current_status)
                         .map(|report| (report.deleted_files, report.failed_files))
                 } else {
                     backend
-                        .remove_download(&download.gid, &download.status)
+                        .remove_download(&download.gid, &current_status)
                         .map(|()| (0, 0))
                 };
 
