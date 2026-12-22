@@ -52,7 +52,7 @@ pub(super) fn handle(key: KeyEvent, ui: &mut LoopState, worker: &TorrentWorker) 
                 match worker.apply_selection(
                     selection.gid().to_owned(),
                     indices,
-                    selection.options.to_owned(),
+                    selection.options().clone(),
                 ) {
                     Ok(()) => {
                         selection.set_action(Some(TorrentSelectionAction::Applying));
