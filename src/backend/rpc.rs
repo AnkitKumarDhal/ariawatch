@@ -90,6 +90,19 @@ impl DownloadBackend for ExternalAria2Backend {
         aria2::add_uri(&self.config.rpc_url, uri, self.config.rpc_secret.as_deref())
     }
 
+    fn add_uri_with_options(
+        &self,
+        uri: &str,
+        options: &aria2::DownloadOptions,
+    ) -> Result<String, String> {
+        aria2::add_uri_with_options(
+            &self.config.rpc_url,
+            uri,
+            options,
+            self.config.rpc_secret.as_deref(),
+        )
+    }
+
     fn add_torrent_file(&self, path: &Path) -> Result<String, String> {
         aria2::add_torrent_file(
             &self.config.rpc_url,
@@ -134,6 +147,21 @@ impl DownloadBackend for ExternalAria2Backend {
             &self.config.rpc_url,
             gid,
             indices,
+            self.config.rpc_secret.as_deref(),
+        )
+    }
+
+    fn set_torrent_file_selection_with_options(
+        &self,
+        gid: &str,
+        indices: &[u32],
+        options: &aria2::DownloadOptions,
+    ) -> Result<(), String> {
+        aria2::set_torrent_file_selection_with_options(
+            &self.config.rpc_url,
+            gid,
+            indices,
+            options,
             self.config.rpc_secret.as_deref(),
         )
     }

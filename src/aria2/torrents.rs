@@ -1,4 +1,4 @@
-use crate::aria2::{operations::validate_gid, rpc::call_rpc_method};
+use crate::aria2::{DownloadOptions, operations::validate_gid, rpc::call_rpc_method};
 use serde::Deserialize;
 use std::collections::HashSet;
 
@@ -155,15 +155,37 @@ pub fn set_torrent_file_selection(
     indices: &[u32],
     rpc_secret: Option<&str>,
 ) -> Result<(), String> {
-    validate_gid(gid)?;
+    set_torrent_file_selection_with_options(
+        endpoint,
+        gid,
+        indices,
+        &DownloadOptions::default(),
+        rpc_secret,
+    )
+}
 
+pub fn set_torrent_file_selection_with_options(
+    endpoint: &str,
+    gid: &str,
+    indices: &[u32],
+    options: &DownloadOptions,
+    rpc_secret: Option<&str>,
+) -> Result<(), String> {
+    validate_gid(gid)?;
     let selection = build_select_file_value(indices)?;
+    let mut rpc_options = options.as_rpc_options();
+
+    rpc_options.insert(
+        String::from("select-file"),
+        serde_json::Value::String(selection),
+    );
+
     let result = call_rpc_method(
         endpoint,
         "aria2.changeOption",
         vec![
             serde_json::json!(gid),
-            serde_json::json!({"select-file": selection}),
+            serde_json::Value::Object(rpc_options),
         ],
         rpc_secret,
     )?;

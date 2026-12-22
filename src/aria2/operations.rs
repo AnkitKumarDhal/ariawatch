@@ -1,5 +1,5 @@
 use super::rpc::{build_rpc_request, call_rpc_method, parse_rpc_response, send_rpc_request};
-use crate::domain::status::Status;
+use crate::{aria2::DownloadOptions, domain::status::Status};
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use std::{
     fs,
@@ -39,9 +39,24 @@ pub fn validate_download_uri(uri: &str) -> Result<(), String> {
 
 // does the request for adding a download link (even supports magnets)
 pub fn build_add_uri_request(uri: &str, rpc_secret: Option<&str>) -> Result<String, String> {
+    build_add_uri_request_with_options(uri, &DownloadOptions::default(), rpc_secret)
+}
+
+pub fn build_add_uri_request_with_options(
+    uri: &str,
+    options: &DownloadOptions,
+    rpc_secret: Option<&str>,
+) -> Result<String, String> {
     let uri = uri.trim();
     validate_download_uri(uri)?;
-    build_rpc_request("aria2.addUri", vec![serde_json::json!([uri])], rpc_secret)
+
+    let mut params = vec![serde_json::json!([uri])];
+
+    if !options.is_empty() {
+        params.push(serde_json::Value::Object(options.as_rpc_options()));
+    }
+
+    build_rpc_request("aria2.addUri", params, rpc_secret)
 }
 
 // this function is kinda critical on timing ya' know? this one builds an aria2.addUri request (like
@@ -132,7 +147,16 @@ fn expect_gid(result: serde_json::Value, method: &str) -> Result<String, String>
 
 // automatically takes in a URI / magnet and builds the rpc request and submits it to aria2
 pub fn add_uri(endpoint: &str, uri: &str, rpc_secret: Option<&str>) -> Result<String, String> {
-    let request = build_add_uri_request(uri, rpc_secret)?;
+    add_uri_with_options(endpoint, uri, &DownloadOptions::default(), rpc_secret)
+}
+
+pub fn add_uri_with_options(
+    endpoint: &str,
+    uri: &str,
+    options: &DownloadOptions,
+    rpc_secret: Option<&str>,
+) -> Result<String, String> {
+    let request = build_add_uri_request_with_options(uri, options, rpc_secret)?;
     let body = send_rpc_request(endpoint, &request)?;
     let response = parse_rpc_response(&body)?;
     let result = response.into_result("ariawatch-1")?;
@@ -468,7 +492,9 @@ pub fn get_download_file_info(
 
 #[cfg(test)]
 mod control_tests {
-    use crate::aria2::operations::parse_download_file_info;
+    use crate::aria2::{
+        DownloadOptions, build_add_uri_request_with_options, operations::parse_download_file_info,
+    };
 
     use super::{
         build_add_torrent_request, build_add_uri_request, is_missing_download_result_error,
@@ -670,5 +696,21 @@ mod control_tests {
         let error = format!("aria2 rpc error 1: GID {gid} is not found");
 
         assert!(is_missing_download_result_error(&error, gid));
+    }
+
+    #[test]
+    fn builds_add_uri_request_with_per_download_options() {
+        let options = DownloadOptions::from_inputs("/mnt/storage/Downloads", "2M").unwrap();
+
+        let request =
+            build_add_uri_request_with_options("https://example.com/file.zip", &options, None)
+                .unwrap();
+
+        let value: serde_json::Value = serde_json::from_str(&request).unwrap();
+
+        assert_eq!(value["method"], "aria2.addUri");
+        assert_eq!(value["params"][0][0], "https://example.com/file.zip");
+        assert_eq!(value["params"][1]["dir"], "/mnt/storage/Downloads");
+        assert_eq!(value["params"][1]["max-download-limit"], "2M");
     }
 }

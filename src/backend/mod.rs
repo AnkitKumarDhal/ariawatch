@@ -1,7 +1,7 @@
 mod file_safety;
 mod rpc;
 use crate::{
-    aria2::{TorrentFile, TorrentMetadataStatus},
+    aria2::{self, TorrentFile, TorrentMetadataStatus},
     config::{DEFAULT_RPC_URL, ExternalServerConfig, RuntimeConfig, RuntimeMode},
     controller,
     domain::{download::Download, status::Status},
@@ -33,6 +33,20 @@ pub trait DownloadBackend: Send + Sync {
     ) -> Result<Receiver<MonitorUpdate>, String>;
 
     fn add_uri(&self, uri: &str) -> Result<String, String>;
+    fn add_uri_with_options(
+        &self,
+        uri: &str,
+        options: &aria2::DownloadOptions,
+    ) -> Result<String, String> {
+        if options.is_empty() {
+            self.add_uri(uri)
+        } else {
+            Err(String::from(
+                "This backend does not support per-download options",
+            ))
+        }
+    }
+
     fn add_torrent_file(&self, path: &Path) -> Result<String, String>;
 
     fn add_magnet_for_selection(&self, uri: &str) -> Result<String, String>;
@@ -41,6 +55,20 @@ pub trait DownloadBackend: Send + Sync {
     fn get_torrent_metadata_status(&self, gid: &str) -> Result<TorrentMetadataStatus, String>;
     fn get_torrent_files(&self, gid: &str) -> Result<Vec<TorrentFile>, String>;
     fn set_torrent_file_selection(&self, gid: &str, indices: &[u32]) -> Result<(), String>;
+    fn set_torrent_file_selection_with_options(
+        &self,
+        gid: &str,
+        indices: &[u32],
+        options: &aria2::DownloadOptions,
+    ) -> Result<(), String> {
+        if options.is_empty() {
+            self.set_torrent_file_selection(gid, indices)
+        } else {
+            Err(String::from(
+                "This backend does not support per-download options",
+            ))
+        }
+    }
 
     fn pause_download(&self, gid: &str) -> Result<(), String>;
     fn resume_download(&self, gid: &str) -> Result<(), String>;
