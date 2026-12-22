@@ -271,6 +271,7 @@ pub(super) fn run(
                             queue_focused: ui.focused_pane == DashboardPane::Queue,
                             inspector_focused: ui.focused_pane == DashboardPane::Inspector,
                             inspector_file_selection: ui.inspector_file_selection,
+                            directory_picker: ui.directory_picker.as_ref(),
                             theme,
                         },
                     )
@@ -307,7 +308,9 @@ pub(super) fn run(
                 }
 
                 Event::Paste(text) => {
-                    if let Some(form) = ui.add_input.as_mut() {
+                    if ui.directory_picker.is_none()
+                        && let Some(form) = ui.add_input.as_mut()
+                    {
                         form.active_input_mut()
                             .insert_str(normalize_pasted_text(&text));
                         ui.redraw_needed = true;

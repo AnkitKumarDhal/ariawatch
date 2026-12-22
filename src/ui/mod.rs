@@ -1,5 +1,6 @@
 // Renders the actual UI and terminal input
 mod dialogs;
+mod directory_picker;
 mod event_loop;
 mod formatting;
 mod render;
@@ -17,6 +18,7 @@ use crossterm::{
     execute,
     terminal::{EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode},
 };
+use directory_picker::DirectoryPicker;
 use ratatui::{Terminal, backend::CrosstermBackend};
 use ratatui_textarea::TextArea;
 use std::{
@@ -128,6 +130,14 @@ impl AddDownloadForm {
         } else {
             (self.active_field + 1) % 3
         };
+    }
+
+    pub(super) fn set_destination(&mut self, directory: &str) {
+        let mut input = TextArea::default();
+        input.set_cursor_line_style(ratatui::style::Style::default());
+        input.insert_str(directory);
+
+        self.destination = input;
     }
 }
 

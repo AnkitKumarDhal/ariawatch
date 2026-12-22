@@ -4,7 +4,8 @@ use crate::{
     domain::download::Download,
     history::HistoryEntry,
     ui::{
-        AddDownloadForm, Theme, TorrentPreparation, TorrentPreparationSource, TorrentSelection,
+        AddDownloadForm, DirectoryPicker, Theme, TorrentPreparation, TorrentPreparationSource,
+        TorrentSelection,
         formatting::{format_bytes, format_duration},
         theme::{ANSI_BRIGHT_BLUE, ANSI_BRIGHT_RED, ANSI_BRIGHT_YELLOW},
     },
@@ -14,7 +15,9 @@ use ratatui::{
     layout::{Alignment, Constraint, Direction, Layout, Rect},
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, Cell, Clear, Paragraph, Row, Table, Wrap},
+    widgets::{
+        Block, Borders, Cell, Clear, List, ListItem, ListState, Paragraph, Row, Table, Wrap,
+    },
 };
 use ratatui_textarea::TextArea;
 
@@ -200,7 +203,7 @@ pub(super) fn draw_add_dialog(frame: &mut Frame<'_>, form: &AddDownloadForm, the
     );
 
     frame.render_widget(
-        Paragraph::new("Destination directory (blank = aria2 default)")
+        Paragraph::new("Destination directory (Ctrl+B: browse in local mode)")
             .style(Style::default().fg(theme.muted)),
         sections[3],
     );
@@ -234,6 +237,91 @@ pub(super) fn draw_add_dialog(frame: &mut Frame<'_>, form: &AddDownloadForm, the
             .alignment(Alignment::Center)
             .style(Style::default().fg(theme.muted)),
         sections[7],
+    );
+}
+
+pub(super) fn draw_directory_picker_dialog(
+    frame: &mut Frame<'_>,
+    picker: &DirectoryPicker,
+    theme: &Theme,
+) {
+    let area = centered_rect(72, 75, frame.area());
+    frame.render_widget(Clear, area);
+
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(theme.border))
+        .title(" Choose Destination Directory ")
+        .title_alignment(Alignment::Center)
+        .title_style(
+            Style::default()
+                .fg(theme.accent)
+                .add_modifier(Modifier::BOLD),
+        );
+
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+
+    let sections = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(1),
+            Constraint::Min(0),
+            Constraint::Length(1),
+        ])
+        .split(inner);
+
+    let location = picker
+        .current_directory()
+        .map(|path| format!("Current: {}", path.display()))
+        .unwrap_or_else(|| String::from("Available drives"));
+
+    frame.render_widget(
+        Paragraph::new(location).style(Style::default().fg(theme.muted)),
+        sections[0],
+    );
+
+    let items = picker
+        .directories()
+        .iter()
+        .map(|path| {
+            let name = if picker.is_drive_list() {
+                path.display().to_string()
+            } else {
+                path.file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| path.display().to_string())
+            };
+
+            ListItem::new(format!("  {name}/"))
+        })
+        .collect::<Vec<_>>();
+
+    if items.is_empty() {
+        frame.render_widget(
+            Paragraph::new("No subdirectories")
+                .alignment(Alignment::Center)
+                .style(Style::default().fg(theme.muted)),
+            sections[1],
+        );
+    } else {
+        let mut list_state = ListState::default();
+        list_state.select(Some(picker.selected_index()));
+
+        let list = List::new(items)
+            .highlight_style(theme.selected_style())
+            .highlight_symbol("› ");
+
+        frame.render_stateful_widget(list, sections[1], &mut list_state);
+    }
+
+    frame.render_widget(
+        Paragraph::new(
+            "↑/↓: select    Enter: open    Backspace: parent    S: use folder    Esc: cancel",
+        )
+        .alignment(Alignment::Center)
+        .style(Style::default().fg(theme.muted)),
+        sections[2],
     );
 }
 

@@ -10,6 +10,7 @@ use crate::{
 };
 use crossterm::event::{KeyEvent, KeyEventKind};
 mod add_input;
+mod directory_picker;
 mod exit_dialog;
 mod file_list;
 mod history;
@@ -31,7 +32,9 @@ pub(super) fn handle_key(
         return None;
     }
 
-    if ui.pending_torrent_selection.is_some() {
+    if ui.directory_picker.is_some() {
+        directory_picker::handle(key, ui);
+    } else if ui.pending_torrent_selection.is_some() {
         torrent_selection::handle(key, ui, workers.torrent);
     } else if ui.pending_removal.is_some() {
         removal::handle(key, ui, state, backend, history);
@@ -40,7 +43,14 @@ pub(super) fn handle_key(
     } else if ui.history_view.is_some() {
         history::handle(key, ui, history);
     } else if ui.add_input.is_some() {
-        add_input::handle(key, ui, backend, workers.torrent, workers.link_file);
+        add_input::handle(
+            key,
+            ui,
+            backend,
+            workers.torrent,
+            workers.link_file,
+            managed_mode,
+        );
     } else if ui.show_exit_dialog {
         return exit_dialog::handle(key, ui);
     } else if ui.show_file_list {

@@ -4,7 +4,7 @@ use crate::{
     backend::DownloadBackend,
     logging,
     ui::{
-        TorrentPreparation, TorrentPreparationSource,
+        DirectoryPicker, TorrentPreparation, TorrentPreparationSource,
         event_loop::{LinkFileWorker, TorrentWorker, torrent_worker::TorrentSource},
     },
 };
@@ -81,6 +81,7 @@ pub(super) fn handle(
     backend: &dyn DownloadBackend,
     torrent_worker: &TorrentWorker,
     link_file_worker: &LinkFileWorker,
+    managed_mode: bool,
 ) {
     match key.code {
         KeyCode::Tab => {
@@ -94,6 +95,30 @@ pub(super) fn handle(
         KeyCode::BackTab => {
             if let Some(form) = ui.add_input.as_mut() {
                 form.cycle_focus(true);
+            }
+
+            ui.redraw_needed = true;
+        }
+        KeyCode::Char('b') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+            if !managed_mode {
+                ui.status_message = String::from(
+                    "Directory browsing is unavailable for external aria2; enter a server-side path",
+                );
+            } else if !ui
+                .add_input
+                .as_ref()
+                .is_some_and(|form| form.focused_field() == 1)
+            {
+                ui.status_message = String::from("Focus the destination field first");
+            } else {
+                match DirectoryPicker::open_default() {
+                    Ok(picker) => {
+                        ui.directory_picker = Some(picker);
+                    }
+                    Err(error) => {
+                        ui.status_message = error;
+                    }
+                }
             }
 
             ui.redraw_needed = true;

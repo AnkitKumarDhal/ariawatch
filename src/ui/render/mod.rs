@@ -13,8 +13,8 @@ use crate::{
     app_state::AppState,
     history::HistoryEntry,
     ui::{
-        AddDownloadForm, Theme, TorrentPreparation, TorrentSelection,
-        dialogs::{draw_download_files_dialog, draw_search_dialog},
+        AddDownloadForm, DirectoryPicker, Theme, TorrentPreparation, TorrentSelection,
+        dialogs::{draw_directory_picker_dialog, draw_download_files_dialog, draw_search_dialog},
     },
 };
 use ratatui::{
@@ -42,6 +42,7 @@ pub(super) struct DrawContext<'a> {
     pub(super) queue_focused: bool,
     pub(super) inspector_focused: bool,
     pub(super) inspector_file_selection: usize,
+    pub(super) directory_picker: Option<&'a DirectoryPicker>,
     pub(super) theme: &'a Theme,
 }
 
@@ -66,6 +67,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, context: DrawContext<'_>) {
         queue_focused,
         inspector_focused,
         inspector_file_selection,
+        directory_picker,
         theme,
     } = context;
 
@@ -122,6 +124,10 @@ pub(super) fn draw(frame: &mut Frame<'_>, context: DrawContext<'_>) {
 
     if let Some(input) = add_input {
         draw_add_dialog(frame, input, theme);
+    }
+
+    if let Some(picker) = directory_picker {
+        draw_directory_picker_dialog(frame, picker, theme);
     }
 
     if let Some(input) = search_input {
