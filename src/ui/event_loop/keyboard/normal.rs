@@ -5,7 +5,9 @@ use crate::{
     domain::status::Status,
     history::HistoryStore,
     logging,
-    ui::{ExitChoice, PendingRemoval, PendingRemovalItem, event_loop::DashboardPane},
+    ui::{
+        AddDownloadForm, ExitChoice, PendingRemoval, PendingRemovalItem, event_loop::DashboardPane,
+    },
 };
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::style::Style;
@@ -226,9 +228,7 @@ pub(super) fn handle(
         }
 
         KeyCode::Char('a') => {
-            let mut input = TextArea::default();
-            input.set_cursor_line_style(Style::default());
-            ui.add_input = Some(input);
+            ui.add_input = Some(AddDownloadForm::default());
             ui.redraw_needed = true;
         }
 

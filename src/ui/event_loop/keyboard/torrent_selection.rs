@@ -49,7 +49,11 @@ pub(super) fn handle(key: KeyEvent, ui: &mut LoopState, worker: &TorrentWorker) 
             if indices.is_empty() {
                 Some(String::from("Select at least one file"))
             } else {
-                match worker.apply_selection(selection.gid().to_owned(), indices) {
+                match worker.apply_selection(
+                    selection.gid().to_owned(),
+                    indices,
+                    selection.options.to_owned(),
+                ) {
                     Ok(()) => {
                         selection.set_action(Some(TorrentSelectionAction::Applying));
                         Some(String::from("Applying selection and starting download..."))

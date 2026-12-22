@@ -13,7 +13,7 @@ use crate::{
     app_state::AppState,
     history::HistoryEntry,
     ui::{
-        Theme, TorrentPreparation, TorrentSelection,
+        AddDownloadForm, Theme, TorrentPreparation, TorrentSelection,
         dialogs::{draw_download_files_dialog, draw_search_dialog},
     },
 };
@@ -29,7 +29,7 @@ pub(super) struct DrawContext<'a> {
     pub(super) managed_mode: bool,
     pub(super) show_exit_dialog: bool,
     pub(super) selected_exit_option: usize,
-    pub(super) add_input: Option<&'a TextArea<'static>>,
+    pub(super) add_input: Option<&'a AddDownloadForm>,
     pub(super) pending_removal: Option<&'a PendingRemoval>,
     pub(super) history_entries: Option<&'a [HistoryEntry]>,
     pub(super) history_selection: usize,

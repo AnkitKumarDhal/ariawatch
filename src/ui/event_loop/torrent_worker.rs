@@ -1,4 +1,9 @@
-use crate::{aria2::TorrentFile, backend::DownloadBackend, domain::status::Status, logging};
+use crate::{
+    aria2::{DownloadOptions, TorrentFile},
+    backend::DownloadBackend,
+    domain::status::Status,
+    logging,
+};
 use std::{
     path::PathBuf,
     sync::{
@@ -18,9 +23,18 @@ pub(super) enum TorrentSource {
 
 // commands sent from the TUI to the background worker
 enum TorrentWorkerCommand {
-    Prepare(TorrentSource),
-    ApplySelection { gid: String, indices: Vec<u32> },
-    Cancel { gid: String },
+    Prepare {
+        source: TorrentSource,
+        options: DownloadOptions,
+    },
+    ApplySelection {
+        gid: String,
+        indices: Vec<u32>,
+        options: DownloadOptions,
+    },
+    Cancel {
+        gid: String,
+    },
 }
 
 // this is the enum of the msgs sent from the worker back to the TUI event loop
@@ -31,6 +45,7 @@ pub(super) enum TorrentWorkerEvent {
     Prepared {
         gid: String,
         files: Vec<TorrentFile>,
+        options: DownloadOptions,
     },
     SelectionApplied {
         gid: String,
@@ -73,24 +88,30 @@ impl TorrentWorker {
                     }
 
                     let event = match command {
-                        TorrentWorkerCommand::Prepare(source) => {
+                        TorrentWorkerCommand::Prepare { source, options } => {
                             match prepare_torrent(
                                 backend.as_ref(),
                                 source,
                                 &event_sender,
                                 &worker_shutdown,
                             ) {
-                                Some(Ok((gid, files))) => {
-                                    TorrentWorkerEvent::Prepared { gid, files }
-                                }
+                                Some(Ok((gid, files))) => TorrentWorkerEvent::Prepared {
+                                    gid,
+                                    files,
+                                    options,
+                                },
                                 Some(Err(error)) => TorrentWorkerEvent::Failed(error),
                                 None => break,
                             }
                         }
 
-                        TorrentWorkerCommand::ApplySelection { gid, indices } => {
+                        TorrentWorkerCommand::ApplySelection {
+                            gid,
+                            indices,
+                            options,
+                        } => {
                             let result = backend
-                                .set_torrent_file_selection(&gid, &indices)
+                                .set_torrent_file_selection_with_options(&gid, &indices, &options)
                                 .and_then(|()| backend.resume_download(&gid));
 
                             match result {
@@ -139,13 +160,26 @@ impl TorrentWorker {
     }
 
     // this lil guy here queues a torrent-prep request for the background thread
-    pub(super) fn prepare(&self, source: TorrentSource) -> Result<(), String> {
-        self.submit(TorrentWorkerCommand::Prepare(source))
+    pub(super) fn prepare(
+        &self,
+        source: TorrentSource,
+        options: DownloadOptions,
+    ) -> Result<(), String> {
+        self.submit(TorrentWorkerCommand::Prepare { source, options })
     }
 
     // ququest he selected file indices for the application and download resumption
-    pub(super) fn apply_selection(&self, gid: String, indices: Vec<u32>) -> Result<(), String> {
-        self.submit(TorrentWorkerCommand::ApplySelection { gid, indices })
+    pub(super) fn apply_selection(
+        &self,
+        gid: String,
+        indices: Vec<u32>,
+        options: DownloadOptions,
+    ) -> Result<(), String> {
+        self.submit(TorrentWorkerCommand::ApplySelection {
+            gid,
+            indices,
+            options,
+        })
     }
 
     // queues the removal of a prepared torrent when the user cancels

@@ -148,6 +148,21 @@ fn build_select_file_value(indices: &[u32]) -> Result<String, String> {
     Ok(values.join(","))
 }
 
+fn build_torrent_selection_options(
+    indices: &[u32],
+    options: &DownloadOptions,
+) -> Result<serde_json::Map<String, serde_json::Value>, String> {
+    let selection = build_select_file_value(indices)?;
+    let mut rpc_options = options.as_rpc_options();
+
+    rpc_options.insert(
+        String::from("select-file"),
+        serde_json::Value::String(selection),
+    );
+
+    Ok(rpc_options)
+}
+
 // Applies the selected file indices to a torrent
 pub fn set_torrent_file_selection(
     endpoint: &str,
@@ -172,13 +187,7 @@ pub fn set_torrent_file_selection_with_options(
     rpc_secret: Option<&str>,
 ) -> Result<(), String> {
     validate_gid(gid)?;
-    let selection = build_select_file_value(indices)?;
-    let mut rpc_options = options.as_rpc_options();
-
-    rpc_options.insert(
-        String::from("select-file"),
-        serde_json::Value::String(selection),
-    );
+    let rpc_options = build_torrent_selection_options(indices, options)?;
 
     let result = call_rpc_method(
         endpoint,
@@ -252,6 +261,8 @@ pub fn get_torrent_metadata_status(
 
 #[cfg(test)]
 mod tests {
+    use crate::aria2::{DownloadOptions, torrents::build_torrent_selection_options};
+
     use super::{TorrentFile, build_select_file_value, parse_torrent_files};
 
     #[test]
@@ -402,5 +413,16 @@ mod tests {
     #[test]
     fn rejects_duplicate_selection_indices() {
         assert!(build_select_file_value(&[1, 2, 1]).is_err());
+    }
+
+    #[test]
+    fn combines_file_selection_with_per_download_options() {
+        let options = DownloadOptions::from_inputs("/mnt/storage/Downloads", "2M").unwrap();
+
+        let rpc_options = build_torrent_selection_options(&[1, 3, 5], &options).unwrap();
+
+        assert_eq!(rpc_options["select-file"], "1,3,5");
+        assert_eq!(rpc_options["dir"], "/mnt/storage/Downloads");
+        assert_eq!(rpc_options["max-download-limit"], "2M");
     }
 }

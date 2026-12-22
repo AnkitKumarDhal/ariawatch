@@ -1,5 +1,6 @@
 use super::super::state::LoopState;
 use crate::{
+    aria2::DownloadOptions,
     backend::DownloadBackend,
     logging,
     ui::{
@@ -57,10 +58,11 @@ fn queue_torrent_preparation(
     ui: &mut LoopState,
     worker: &TorrentWorker,
     source: TorrentSource,
+    options: DownloadOptions,
     preparation_source: TorrentPreparationSource,
     queued_message: &str,
 ) -> String {
-    match worker.prepare(source) {
+    match worker.prepare(source, options) {
         Ok(()) => {
             ui.pending_torrent_preparation = Some(TorrentPreparation::new(preparation_source));
             queued_message.to_owned()
@@ -81,65 +83,91 @@ pub(super) fn handle(
     link_file_worker: &LinkFileWorker,
 ) {
     match key.code {
+        KeyCode::Tab => {
+            if let Some(form) = ui.add_input.as_mut() {
+                form.cycle_focus(false);
+            }
+
+            ui.redraw_needed = true;
+        }
+
+        KeyCode::BackTab => {
+            if let Some(form) = ui.add_input.as_mut() {
+                form.cycle_focus(true);
+            }
+
+            ui.redraw_needed = true;
+        }
+
         KeyCode::Enter => {
-            let value = normalize_input(
-                ui.add_input
-                    .as_ref()
-                    .map(|input| input.lines()[0].as_str())
-                    .unwrap_or_default(),
-            )
-            .to_owned();
+            let Some(form) = ui.add_input.as_ref() else {
+                return;
+            };
+
+            let value = normalize_input(form.source()).to_owned();
+            let directory = form.destination().to_owned();
+            let speed_limit = form.max_download_limit().to_owned();
 
             if value.is_empty() {
                 ui.status_message =
-                    String::from("Enter a URL, magnet URI, .torrent path, or a link-file path");
-            } else {
-                ui.add_input = None;
+                    String::from("Enter a URL, magnet URI, .torrent path, or link-file path");
+                ui.redraw_needed = true;
+                return;
+            }
 
-                if input_is_magnet(&value) {
-                    let message = queue_torrent_preparation(
-                        ui,
-                        torrent_worker,
-                        TorrentSource::Magnet(value),
-                        TorrentPreparationSource::Magnet,
-                        "Retrieving magnet metadata...",
-                    );
-                    ui.status_message = message;
-                } else if input_is_local_torrent(&value) {
-                    let message = queue_torrent_preparation(
-                        ui,
-                        torrent_worker,
-                        TorrentSource::LocalFile(PathBuf::from(value)),
-                        TorrentPreparationSource::LocalFile,
-                        "Preparing local torrent...",
-                    );
-                    ui.status_message = message;
-                } else if input_is_link_file(&value) {
-                    match link_file_worker.import_file(PathBuf::from(value)) {
-                        Ok(()) => {
-                            ui.status_message =
-                                String::from("Importing downloads from link file...")
-                        }
-                        Err(error) => {
-                            logging::warn(&format!("Could not queue link-file import: {error}"));
-                            ui.status_message = error;
-                        }
-                    }
-                } else {
-                    let result = if input_is_uri(&value) {
-                        backend.add_uri(&value)
-                    } else {
-                        backend.add_torrent_file(Path::new(&value))
-                    };
-
-                    ui.status_message = match result {
-                        Ok(gid) => format!("Added download: {gid}"),
-                        Err(error) => {
-                            logging::error(&format!("Add download failed: {error}"));
-                            String::from("Add download failed; see logs")
-                        }
-                    };
+            let options = match DownloadOptions::from_inputs(&directory, &speed_limit) {
+                Ok(options) => options,
+                Err(error) => {
+                    ui.status_message = error;
+                    ui.redraw_needed = true;
+                    return;
                 }
+            };
+
+            ui.add_input = None;
+
+            if input_is_magnet(&value) {
+                ui.status_message = queue_torrent_preparation(
+                    ui,
+                    torrent_worker,
+                    TorrentSource::Magnet(value),
+                    options,
+                    TorrentPreparationSource::Magnet,
+                    "Retrieving magnet metadata...",
+                );
+            } else if input_is_local_torrent(&value) {
+                ui.status_message = queue_torrent_preparation(
+                    ui,
+                    torrent_worker,
+                    TorrentSource::LocalFile(PathBuf::from(value)),
+                    options,
+                    TorrentPreparationSource::LocalFile,
+                    "Preparing local torrent...",
+                );
+            } else if input_is_link_file(&value) {
+                match link_file_worker.import_file(PathBuf::from(value), options) {
+                    Ok(()) => {
+                        ui.status_message = String::from("Importing downloads from link file...");
+                    }
+                    Err(error) => {
+                        logging::warn(&format!("Could not queue link-file import: {error}"));
+                        ui.status_message = error;
+                    }
+                }
+            } else {
+                let result = if input_is_uri(&value) {
+                    backend.add_uri_with_options(&value, &options)
+                } else {
+                    backend.add_torrent_file(Path::new(&value))
+                };
+
+                ui.status_message = match result {
+                    Ok(gid) => format!("Added download: {gid}"),
+                    Err(error) => {
+                        logging::error(&format!("Add download failed: {error}"));
+                        String::from("Add download failed; see logs")
+                    }
+                };
             }
 
             ui.redraw_needed = true;
@@ -153,8 +181,8 @@ pub(super) fn handle(
         KeyCode::Char('m') if key.modifiers.contains(KeyModifiers::CONTROL) => {}
 
         _ => {
-            if let Some(input) = ui.add_input.as_mut() {
-                input.input(key);
+            if let Some(form) = ui.add_input.as_mut() {
+                form.active_input_mut().input(key);
                 ui.redraw_needed = true;
             }
         }

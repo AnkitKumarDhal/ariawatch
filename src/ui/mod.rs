@@ -4,16 +4,21 @@ mod event_loop;
 mod formatting;
 mod render;
 mod theme;
-
 use crate::{
-    app_state::AppState, aria2::TorrentFile, backend::DownloadBackend, config::ThemeConfig,
-    domain::status::Status, history::HistoryStore, monitor::MonitorUpdate,
+    app_state::AppState,
+    aria2::{DownloadOptions, TorrentFile},
+    backend::DownloadBackend,
+    config::ThemeConfig,
+    domain::status::Status,
+    history::HistoryStore,
+    monitor::MonitorUpdate,
 };
 use crossterm::{
     execute,
     terminal::{EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode},
 };
 use ratatui::{Terminal, backend::CrosstermBackend};
+use ratatui_textarea::TextArea;
 use std::{
     io,
     sync::{Arc, mpsc::Receiver},
@@ -40,6 +45,90 @@ struct PendingRemovalItem {
 struct PendingRemoval {
     downloads: Vec<PendingRemovalItem>,
     delete_files: bool,
+}
+
+pub(super) struct AddDownloadForm {
+    source: TextArea<'static>,
+    destination: TextArea<'static>,
+    max_download_limit: TextArea<'static>,
+    active_field: usize,
+}
+
+impl Default for AddDownloadForm {
+    fn default() -> Self {
+        let mut source = TextArea::default();
+        let mut destination = TextArea::default();
+        let mut max_download_limit = TextArea::default();
+
+        source.set_cursor_line_style(ratatui::style::Style::default());
+        destination.set_cursor_line_style(ratatui::style::Style::default());
+        max_download_limit.set_cursor_line_style(ratatui::style::Style::default());
+
+        Self {
+            source,
+            destination,
+            max_download_limit,
+            active_field: 0,
+        }
+    }
+}
+
+impl AddDownloadForm {
+    pub(super) fn source(&self) -> &str {
+        self.source
+            .lines()
+            .first()
+            .map(String::as_str)
+            .unwrap_or("")
+    }
+
+    pub(super) fn destination(&self) -> &str {
+        self.destination
+            .lines()
+            .first()
+            .map(String::as_str)
+            .unwrap_or("")
+    }
+
+    pub(super) fn max_download_limit(&self) -> &str {
+        self.max_download_limit
+            .lines()
+            .first()
+            .map(String::as_str)
+            .unwrap_or("")
+    }
+
+    pub(super) fn source_input(&self) -> &TextArea<'static> {
+        &self.source
+    }
+
+    pub(super) fn destination_input(&self) -> &TextArea<'static> {
+        &self.destination
+    }
+
+    pub(super) fn speed_input(&self) -> &TextArea<'static> {
+        &self.max_download_limit
+    }
+
+    pub(super) fn active_input_mut(&mut self) -> &mut TextArea<'static> {
+        match self.active_field {
+            0 => &mut self.source,
+            1 => &mut self.destination,
+            _ => &mut self.max_download_limit,
+        }
+    }
+
+    pub(super) fn focused_field(&self) -> usize {
+        self.active_field
+    }
+
+    pub(super) fn cycle_focus(&mut self, reverse: bool) {
+        self.active_field = if reverse {
+            (self.active_field + 2) % 3
+        } else {
+            (self.active_field + 1) % 3
+        };
+    }
 }
 
 // identifies the kind of torrent is currently being prepped
@@ -69,6 +158,7 @@ pub(super) struct TorrentSelection {
     files: Vec<TorrentFile>,
     cursor: usize,
     action: Option<TorrentSelectionAction>,
+    options: DownloadOptions,
 }
 
 // Restores terminal state even if the UI exits unexpectedly
@@ -103,12 +193,13 @@ impl TorrentPreparation {
 }
 
 impl TorrentSelection {
-    pub(super) fn new(gid: String, files: Vec<TorrentFile>) -> Self {
+    pub(super) fn new(gid: String, files: Vec<TorrentFile>, options: DownloadOptions) -> Self {
         Self {
             gid,
             files,
             cursor: 0,
             action: None,
+            options,
         }
     }
 
@@ -134,6 +225,10 @@ impl TorrentSelection {
 
     pub(super) fn selected_count(&self) -> usize {
         self.files.iter().filter(|file| file.selected).count()
+    }
+
+    pub(super) fn options(&self) -> &DownloadOptions {
+        &self.options
     }
 
     // returns aria2's file indices, not rust's 0-based vector positions
@@ -279,6 +374,8 @@ pub fn run(
 
 #[cfg(test)]
 mod torrent_selection_tests {
+    use crate::aria2::DownloadOptions;
+
     use super::{TorrentFile, TorrentSelection};
 
     fn sample_files() -> Vec<TorrentFile> {
@@ -309,7 +406,11 @@ mod torrent_selection_tests {
 
     #[test]
     fn cursor_moves_and_wraps() {
-        let mut selection = TorrentSelection::new(String::from("0123456789abcdef"), sample_files());
+        let mut selection = TorrentSelection::new(
+            String::from("0123456789abcdef"),
+            sample_files(),
+            DownloadOptions::default(),
+        );
 
         assert_eq!(selection.cursor(), 0);
 
@@ -322,7 +423,11 @@ mod torrent_selection_tests {
 
     #[test]
     fn toggles_current_file() {
-        let mut selection = TorrentSelection::new(String::from("0123456789abcdef"), sample_files());
+        let mut selection = TorrentSelection::new(
+            String::from("0123456789abcdef"),
+            sample_files(),
+            DownloadOptions::default(),
+        );
 
         selection.toggle_current();
 
@@ -332,7 +437,11 @@ mod torrent_selection_tests {
 
     #[test]
     fn selects_and_deselects_all_files() {
-        let mut selection = TorrentSelection::new(String::from("0123456789abcdef"), sample_files());
+        let mut selection = TorrentSelection::new(
+            String::from("0123456789abcdef"),
+            sample_files(),
+            DownloadOptions::default(),
+        );
 
         selection.set_all(false);
         assert_eq!(selection.selected_count(), 0);
@@ -343,7 +452,11 @@ mod torrent_selection_tests {
 
     #[test]
     fn returns_actual_aria2_file_indices() {
-        let selection = TorrentSelection::new(String::from("0123456789abcdef"), sample_files());
+        let selection = TorrentSelection::new(
+            String::from("0123456789abcdef"),
+            sample_files(),
+            DownloadOptions::default(),
+        );
 
         assert_eq!(selection.selected_indices(), vec![1, 2]);
     }

@@ -99,9 +99,13 @@ pub(super) fn run(
                     ui.status_message = String::from("Retrieving magnet metadata...");
                 }
 
-                TorrentWorkerEvent::Prepared { gid, files } => {
+                TorrentWorkerEvent::Prepared {
+                    gid,
+                    files,
+                    options,
+                } => {
                     ui.pending_torrent_preparation = None;
-                    ui.pending_torrent_selection = Some(TorrentSelection::new(gid, files));
+                    ui.pending_torrent_selection = Some(TorrentSelection::new(gid, files, options));
 
                     if let Some(selection) = ui.pending_torrent_selection.as_ref() {
                         ui.status_message = format!(
@@ -303,8 +307,9 @@ pub(super) fn run(
                 }
 
                 Event::Paste(text) => {
-                    if let Some(input) = ui.add_input.as_mut() {
-                        input.insert_str(normalize_pasted_text(&text));
+                    if let Some(form) = ui.add_input.as_mut() {
+                        form.active_input_mut()
+                            .insert_str(normalize_pasted_text(&text));
                         ui.redraw_needed = true;
                     }
                 }

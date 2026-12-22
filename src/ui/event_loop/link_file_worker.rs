@@ -1,3 +1,6 @@
+use crate::{
+    aria2::DownloadOptions, backend::DownloadBackend, link_file::parse_link_file, logging,
+};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -8,10 +11,11 @@ use std::{
     thread,
 };
 
-use crate::{backend::DownloadBackend, link_file::parse_link_file, logging};
-
 enum LinkFileWorkerCommand {
-    ImportFile(PathBuf),
+    ImportFile {
+        path: PathBuf,
+        options: DownloadOptions,
+    },
 }
 
 pub(super) enum LinkFileWorkerEvent {
@@ -45,8 +49,8 @@ impl LinkFileWorker {
             .spawn(move || {
                 while let Ok(command) = command_receiver.recv() {
                     let event = match command {
-                        LinkFileWorkerCommand::ImportFile(path) => {
-                            match import_link_file(backend.as_ref(), &path) {
+                        LinkFileWorkerCommand::ImportFile { path, options } => {
+                            match import_link_file(backend.as_ref(), &path, &options) {
                                 Ok(report) => LinkFileWorkerEvent::Imported {
                                     total: report.total,
                                     added: report.added,
@@ -71,9 +75,13 @@ impl LinkFileWorker {
     }
 
     // Queues a link-file import without blocking the TUI
-    pub(super) fn import_file(&self, path: PathBuf) -> Result<(), String> {
+    pub(super) fn import_file(
+        &self,
+        path: PathBuf,
+        options: DownloadOptions,
+    ) -> Result<(), String> {
         self.commands
-            .send(LinkFileWorkerCommand::ImportFile(path))
+            .send(LinkFileWorkerCommand::ImportFile { path, options })
             .map_err(|_| String::from("Link-file worker is unavailable"))
     }
 
@@ -86,11 +94,14 @@ impl LinkFileWorker {
 fn import_link_file(
     backend: &dyn DownloadBackend,
     path: &Path,
+    options: &DownloadOptions,
 ) -> Result<BatchImportReport, String> {
     let contents = fs::read_to_string(path)
         .map_err(|error| format!("COuld not read link file {}: {error}", path.display()))?;
     let links = parse_link_file(&contents)?;
-    Ok(submit_links(&links, |uri| backend.add_uri(uri)))
+    Ok(submit_links(&links, |uri| {
+        backend.add_uri_with_options(uri, options)
+    }))
 }
 
 // submits links independently, continuing when an individual submission fails

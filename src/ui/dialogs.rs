@@ -4,7 +4,7 @@ use crate::{
     domain::download::Download,
     history::HistoryEntry,
     ui::{
-        Theme, TorrentPreparation, TorrentPreparationSource, TorrentSelection,
+        AddDownloadForm, Theme, TorrentPreparation, TorrentPreparationSource, TorrentSelection,
         formatting::{format_bytes, format_duration},
         theme::{ANSI_BRIGHT_BLUE, ANSI_BRIGHT_RED, ANSI_BRIGHT_YELLOW},
     },
@@ -17,7 +17,6 @@ use ratatui::{
     widgets::{Block, Borders, Cell, Clear, Paragraph, Row, Table, Wrap},
 };
 use ratatui_textarea::TextArea;
-use unicode_width::UnicodeWidthStr;
 
 // layout of the central box that shows the quit options
 fn centered_rect(percent_x: u16, percent_y: u16, area: Rect) -> Rect {
@@ -136,77 +135,106 @@ pub(super) fn draw_exit_dialog(frame: &mut Frame<'_>, selected: usize, theme: &T
 }
 
 // this draws the add download dialog
-pub(super) fn draw_add_dialog(frame: &mut Frame<'_>, input: &TextArea<'_>, theme: &Theme) {
-    let prompt = "URL, magnet URI, local .torrent path, or plain-text link file";
+fn draw_add_field(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    label: &str,
+    input: &TextArea<'_>,
+    focused: bool,
+    theme: &Theme,
+) {
+    let border_color = if focused { theme.accent } else { theme.border };
 
-    let dialog_width = (u32::from(frame.area().width) * 65 / 100) as u16;
-    let content_width = usize::from(dialog_width.saturating_sub(2)).max(1);
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(border_color))
+        .title(format!(" {label} "));
 
-    let prompt_lines = UnicodeWidthStr::width(prompt).div_ceil(content_width);
-    let dialog_height = (prompt_lines + 9) as u16;
+    let inner = block.inner(area);
 
-    let area = centered_rect_with_height(65, dialog_height, frame.area());
+    frame.render_widget(block, area);
+    frame.render_widget(input, inner);
+}
+
+pub(super) fn draw_add_dialog(frame: &mut Frame<'_>, form: &AddDownloadForm, theme: &Theme) {
+    let area = centered_rect_with_height(78, 17, frame.area());
     frame.render_widget(Clear, area);
 
-    let dialog_block = Block::default()
+    let block = Block::default()
         .borders(Borders::ALL)
         .border_style(Style::default().fg(theme.border))
         .title(" Add Download ")
         .title_alignment(Alignment::Center)
         .title_style(Style::default().fg(theme.accent));
 
-    let dialog_inner = dialog_block.inner(area);
-    frame.render_widget(dialog_block, area);
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
 
     let sections = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
             Constraint::Length(1),
-            Constraint::Length(prompt_lines as u16),
             Constraint::Length(1),
             Constraint::Length(3),
             Constraint::Length(1),
+            Constraint::Length(3),
+            Constraint::Length(1),
+            Constraint::Length(3),
             Constraint::Length(1),
         ])
-        .split(dialog_inner);
+        .split(inner);
 
-    let prompt_widget = Paragraph::new(prompt)
-        .alignment(Alignment::Center)
-        .wrap(Wrap { trim: true });
+    frame.render_widget(
+        Paragraph::new("URL, magnet URI, .torrent path, or link-file path")
+            .style(Style::default().fg(theme.muted)),
+        sections[0],
+    );
 
-    frame.render_widget(prompt_widget, sections[1]);
+    draw_add_field(
+        frame,
+        sections[2],
+        "Source",
+        form.source_input(),
+        form.focused_field() == 0,
+        theme,
+    );
 
-    let input_columns = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([
-            Constraint::Length(5),
-            Constraint::Min(0),
-            Constraint::Length(5),
-        ])
-        .split(sections[3]);
+    frame.render_widget(
+        Paragraph::new("Destination directory (blank = aria2 default)")
+            .style(Style::default().fg(theme.muted)),
+        sections[3],
+    );
 
-    let input_area = input_columns[1];
+    draw_add_field(
+        frame,
+        sections[4],
+        "Destination",
+        form.destination_input(),
+        form.focused_field() == 1,
+        theme,
+    );
 
-    let input_block = Block::default()
-        .borders(Borders::ALL)
-        .border_style(Style::default().fg(theme.accent));
+    frame.render_widget(
+        Paragraph::new("Max download speed (blank = default; examples: 512K, 2M, 0)")
+            .style(Style::default().fg(theme.muted)),
+        sections[5],
+    );
 
-    let input_inner = input_block.inner(input_area);
-    frame.render_widget(input_block, input_area);
+    draw_add_field(
+        frame,
+        sections[6],
+        "Speed limit",
+        form.speed_input(),
+        form.focused_field() == 2,
+        theme,
+    );
 
-    let input_inner_columns = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([Constraint::Length(2), Constraint::Min(0)])
-        .split(input_inner);
-
-    frame.render_widget(Paragraph::new("› "), input_inner_columns[0]);
-    frame.render_widget(input, input_inner_columns[1]);
-
-    let instructions = Paragraph::new("Enter: add    Esc: cancel")
-        .alignment(Alignment::Center)
-        .style(Style::default().fg(theme.muted));
-
-    frame.render_widget(instructions, sections[5]);
+    frame.render_widget(
+        Paragraph::new("Tab: next field    Shift+Tab: previous    Enter: add    Esc: cancel")
+            .alignment(Alignment::Center)
+            .style(Style::default().fg(theme.muted)),
+        sections[7],
+    );
 }
 
 // draws the search dialog

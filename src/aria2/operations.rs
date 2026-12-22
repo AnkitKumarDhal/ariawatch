@@ -147,7 +147,8 @@ fn expect_gid(result: serde_json::Value, method: &str) -> Result<String, String>
 
 // automatically takes in a URI / magnet and builds the rpc request and submits it to aria2
 pub fn add_uri(endpoint: &str, uri: &str, rpc_secret: Option<&str>) -> Result<String, String> {
-    add_uri_with_options(endpoint, uri, &DownloadOptions::default(), rpc_secret)
+    let request = build_add_uri_request(uri, rpc_secret)?;
+    submit_add_uri_request(endpoint, &request)
 }
 
 pub fn add_uri_with_options(
@@ -157,7 +158,11 @@ pub fn add_uri_with_options(
     rpc_secret: Option<&str>,
 ) -> Result<String, String> {
     let request = build_add_uri_request_with_options(uri, options, rpc_secret)?;
-    let body = send_rpc_request(endpoint, &request)?;
+    submit_add_uri_request(endpoint, &request)
+}
+
+fn submit_add_uri_request(endpoint: &str, request: &str) -> Result<String, String> {
+    let body = send_rpc_request(endpoint, request)?;
     let response = parse_rpc_response(&body)?;
     let result = response.into_result("ariawatch-1")?;
 
@@ -492,13 +497,13 @@ pub fn get_download_file_info(
 
 #[cfg(test)]
 mod control_tests {
-    use crate::aria2::{
-        DownloadOptions, build_add_uri_request_with_options, operations::parse_download_file_info,
-    };
-
     use super::{
         build_add_torrent_request, build_add_uri_request, is_missing_download_result_error,
         parse_download_file_paths, validate_gid,
+    };
+    use crate::aria2::{
+        DownloadOptions,
+        operations::{build_add_uri_request_with_options, parse_download_file_info},
     };
     use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 
