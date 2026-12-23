@@ -16,6 +16,10 @@ enum LinkFileWorkerCommand {
         path: PathBuf,
         options: DownloadOptions,
     },
+    ImportLinks {
+        links: Vec<String>,
+        options: DownloadOptions,
+    },
 }
 
 pub(super) enum LinkFileWorkerEvent {
@@ -59,6 +63,17 @@ impl LinkFileWorker {
                                 Err(error) => LinkFileWorkerEvent::Failed(error),
                             }
                         }
+                        LinkFileWorkerCommand::ImportLinks { links, options } => {
+                            let report = submit_links(&links, |uri| {
+                                backend.add_uri_with_options(uri, &options)
+                            });
+
+                            LinkFileWorkerEvent::Imported {
+                                total: report.total,
+                                added: report.added,
+                                failed: report.failed,
+                            }
+                        }
                     };
 
                     if event_sender.send(event).is_err() {
@@ -72,6 +87,16 @@ impl LinkFileWorker {
             commands: command_sender,
             events: event_receiver,
         })
+    }
+
+    pub(super) fn import_links(
+        &self,
+        links: Vec<String>,
+        options: DownloadOptions,
+    ) -> Result<(), String> {
+        self.commands
+            .send(LinkFileWorkerCommand::ImportLinks { links, options })
+            .map_err(|_| String::from("Link-file worker is unavailable"))
     }
 
     // Queues a link-file import without blocking the TUI

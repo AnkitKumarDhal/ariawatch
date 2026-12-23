@@ -56,6 +56,7 @@ pub(super) enum TorrentWorkerEvent {
     },
     CancelFailed(String),
     Failed(String),
+    PreparationCancelled,
 }
 
 // this one owns the comms channel and background thread (yeah the processing and fetching of the
@@ -65,6 +66,7 @@ pub(super) struct TorrentWorker {
     events: Receiver<TorrentWorkerEvent>,
     busy: Arc<AtomicBool>,
     shutdown: Arc<AtomicBool>,
+    cancel_preparation: Arc<AtomicBool>,
 }
 
 impl TorrentWorker {
@@ -75,9 +77,11 @@ impl TorrentWorker {
 
         let busy = Arc::new(AtomicBool::new(false));
         let shutdown = Arc::new(AtomicBool::new(false));
+        let cancel_preparation = Arc::new(AtomicBool::new(false));
 
         let worker_busy = Arc::clone(&busy);
         let worker_shutdown = Arc::clone(&shutdown);
+        let worker_cancel_preparation = Arc::clone(&cancel_preparation);
 
         let _thread = thread::Builder::new()
             .name(String::from("ariawatch-torrent-worker"))
@@ -89,18 +93,29 @@ impl TorrentWorker {
 
                     let event = match command {
                         TorrentWorkerCommand::Prepare { source, options } => {
+                            worker_cancel_preparation.store(false, Ordering::Release);
+
                             match prepare_torrent(
                                 backend.as_ref(),
                                 source,
                                 &event_sender,
                                 &worker_shutdown,
+                                &worker_cancel_preparation,
                             ) {
                                 Some(Ok((gid, files))) => TorrentWorkerEvent::Prepared {
                                     gid,
                                     files,
                                     options,
                                 },
+
+                                Some(Err(_))
+                                    if worker_cancel_preparation.load(Ordering::Acquire) =>
+                                {
+                                    TorrentWorkerEvent::PreparationCancelled
+                                }
+
                                 Some(Err(error)) => TorrentWorkerEvent::Failed(error),
+
                                 None => break,
                             }
                         }
@@ -142,6 +157,7 @@ impl TorrentWorker {
             events: event_receiver,
             busy,
             shutdown,
+            cancel_preparation,
         })
     }
 
@@ -156,6 +172,15 @@ impl TorrentWorker {
             return Err(String::from("Torrent worker is unavailable"));
         }
 
+        Ok(())
+    }
+
+    pub(super) fn cancel_preparation(&self) -> Result<(), String> {
+        if !self.busy.load(Ordering::Acquire) {
+            return Err(String::from("No torrent preparation is running"));
+        }
+
+        self.cancel_preparation.store(true, Ordering::Release);
         Ok(())
     }
 
@@ -236,6 +261,7 @@ fn prepare_torrent(
     source: TorrentSource,
     event_sender: &Sender<TorrentWorkerEvent>,
     shutdown: &AtomicBool,
+    cancel_preparation: &AtomicBool,
 ) -> Option<Result<(String, Vec<TorrentFile>), String>> {
     let gid = match source {
         TorrentSource::Magnet(uri) => {
@@ -258,6 +284,16 @@ fn prepare_torrent(
                     return None;
                 }
 
+                if cancel_preparation.load(Ordering::Acquire) {
+                    cleanup_unknown_prep_entry(
+                        backend,
+                        &metadata_gid,
+                        "cancelled magnet metadata entry",
+                    );
+
+                    return Some(Err(String::from("Magnet metadata retrieval cancelled")));
+                }
+
                 let metadata = match backend.get_torrent_metadata_status(&metadata_gid) {
                     Ok(metadata) => metadata,
                     Err(error) => {
@@ -265,6 +301,34 @@ fn prepare_torrent(
                         return Some(Err(error));
                     }
                 };
+
+                if cancel_preparation.load(Ordering::Acquire) {
+                    if let Some(torrent_gid) = metadata.followed_by.first() {
+                        cleanup_failed_prep_entry(
+                            backend,
+                            torrent_gid,
+                            &Status::Paused,
+                            "torrent created during metadata cancellation",
+                        );
+                    }
+
+                    if metadata.status == "complete" {
+                        cleanup_failed_prep_entry(
+                            backend,
+                            &metadata_gid,
+                            &Status::Complete,
+                            "cancelled magnet metadata entry",
+                        );
+                    } else {
+                        cleanup_unknown_prep_entry(
+                            backend,
+                            &metadata_gid,
+                            "cancelled magnet metadata entry",
+                        );
+                    }
+
+                    return Some(Err(String::from("Magnet metadata retrieval cancelled")));
+                }
 
                 if metadata.status == "complete"
                     && let Some(torrent_gid) = metadata.followed_by.first().cloned()

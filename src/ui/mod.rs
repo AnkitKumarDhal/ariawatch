@@ -4,6 +4,7 @@ mod directory_picker;
 mod event_loop;
 mod formatting;
 mod render;
+mod source_preview;
 mod theme;
 use crate::{
     app_state::AppState,
@@ -19,8 +20,15 @@ use crossterm::{
     terminal::{EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode},
 };
 use directory_picker::{DirectoryPicker, PickerMode};
-use ratatui::{Terminal, backend::CrosstermBackend};
+use ratatui::{
+    Terminal,
+    backend::CrosstermBackend,
+    style::{Modifier, Style},
+};
 use ratatui_textarea::TextArea;
+use source_preview::{
+    DirectFileInfo, LinkCheckResult, LinkPreviewEntry, SourcePreview, SourcePreviewState,
+};
 use std::{
     io,
     sync::{Arc, mpsc::Receiver},
@@ -69,13 +77,16 @@ impl Default for AddDownloadForm {
         max_download_limit.set_cursor_line_style(ratatui::style::Style::default());
         max_connections_per_server.set_cursor_line_style(ratatui::style::Style::default());
 
-        Self {
+        let mut form = Self {
             source,
             destination,
             max_download_limit,
             max_connections_per_server,
             active_field: 0,
-        }
+        };
+
+        form.update_cursor_styles();
+        form
     }
 }
 
@@ -135,6 +146,8 @@ impl AddDownloadForm {
         } else {
             (self.active_field + 1) % 4
         };
+
+        self.update_cursor_styles();
     }
 
     pub(super) fn set_destination(&mut self, directory: &str) {
@@ -143,6 +156,7 @@ impl AddDownloadForm {
         input.insert_str(directory);
 
         self.destination = input;
+        self.update_cursor_styles();
     }
 
     pub(super) fn max_connections_per_server(&self) -> &str {
@@ -162,6 +176,40 @@ impl AddDownloadForm {
         input.set_cursor_line_style(ratatui::style::Style::default());
         input.insert_str(source);
         self.source = input;
+        self.update_cursor_styles();
+    }
+
+    fn update_cursor_styles(&mut self) {
+        let hidden = Style::default();
+        let visible = Style::default().add_modifier(Modifier::REVERSED);
+
+        self.source
+            .set_cursor_line_style(if self.active_field == 0 {
+                visible
+            } else {
+                hidden
+            });
+
+        self.destination
+            .set_cursor_line_style(if self.active_field == 1 {
+                visible
+            } else {
+                hidden
+            });
+
+        self.max_download_limit
+            .set_cursor_line_style(if self.active_field == 2 {
+                visible
+            } else {
+                hidden
+            });
+
+        self.max_connections_per_server
+            .set_cursor_line_style(if self.active_field == 3 {
+                visible
+            } else {
+                hidden
+            });
     }
 }
 
@@ -223,6 +271,10 @@ impl TorrentPreparation {
 
     pub(super) fn set_metadata_gid(&mut self, gid: String) {
         self.metadata_gid = Some(gid);
+    }
+
+    pub(super) fn can_cancel(&self) -> bool {
+        matches!(self.source, TorrentPreparationSource::Magnet)
     }
 }
 

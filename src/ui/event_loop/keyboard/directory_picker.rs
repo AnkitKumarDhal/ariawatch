@@ -15,6 +15,7 @@ fn apply_selected_path(ui: &mut LoopState, path: PathBuf, mode: PickerMode) {
         match mode {
             PickerMode::Source => {
                 form.set_source(path);
+                ui.source_preview_dirty = true;
                 ui.status_message = String::from("Source file selected")
             }
             PickerMode::Destination => {

@@ -6,7 +6,8 @@ use crate::{
     history::HistoryStore,
     logging,
     ui::{
-        AddDownloadForm, ExitChoice, PendingRemoval, PendingRemovalItem, event_loop::DashboardPane,
+        AddDownloadForm, ExitChoice, PendingRemoval, PendingRemovalItem, SourcePreview,
+        event_loop::DashboardPane,
     },
 };
 use crossterm::event::{KeyCode, KeyEvent};
@@ -229,6 +230,8 @@ pub(super) fn handle(
 
         KeyCode::Char('a') => {
             ui.add_input = Some(AddDownloadForm::default());
+            ui.source_preview = SourcePreview::empty();
+            ui.source_preview_dirty = false;
             ui.redraw_needed = true;
         }
 

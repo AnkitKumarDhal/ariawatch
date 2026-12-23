@@ -4,8 +4,8 @@ use crate::{
     domain::download::Download,
     history::HistoryEntry,
     ui::{
-        AddDownloadForm, DirectoryPicker, PickerMode, Theme, TorrentPreparation,
-        TorrentPreparationSource, TorrentSelection,
+        AddDownloadForm, DirectoryPicker, LinkCheckResult, PickerMode, SourcePreview,
+        SourcePreviewState, Theme, TorrentPreparation, TorrentPreparationSource, TorrentSelection,
         formatting::{format_bytes, format_duration},
         theme::{ANSI_BRIGHT_BLUE, ANSI_BRIGHT_RED, ANSI_BRIGHT_YELLOW},
     },
@@ -50,6 +50,18 @@ fn centered_rect(percent_x: u16, percent_y: u16, area: Rect) -> Rect {
 // auto-height adjustment rectangle
 fn centered_rect_with_height(percent_x: u16, height: u16, area: Rect) -> Rect {
     let width = (u32::from(area.width) * u32::from(percent_x) / 100) as u16;
+    let height = height.min(area.height);
+
+    Rect::new(
+        area.x + area.width.saturating_sub(width) / 2,
+        area.y + area.height.saturating_sub(height) / 2,
+        width,
+        height,
+    )
+}
+
+fn centered_rect_fixed_width(width: u16, height: u16, area: Rect) -> Rect {
+    let width = width.min(area.width);
     let height = height.min(area.height);
 
     Rect::new(
@@ -170,8 +182,15 @@ fn draw_add_field(
     frame.render_widget(input, inner);
 }
 
-pub(super) fn draw_add_dialog(frame: &mut Frame<'_>, form: &AddDownloadForm, theme: &Theme) {
-    let area = centered_rect_with_height(68, 17, frame.area());
+pub(super) fn draw_add_dialog(
+    frame: &mut Frame<'_>,
+    form: &AddDownloadForm,
+    preview: &SourcePreview,
+    theme: &Theme,
+) {
+    // A fixed maximum width prevents the form from becoming enormous
+    // on ultrawide terminals.
+    let area = centered_rect_fixed_width(112, 20, frame.area());
     frame.render_widget(Clear, area);
 
     let block = Block::default()
@@ -188,62 +207,71 @@ pub(super) fn draw_add_dialog(frame: &mut Frame<'_>, form: &AddDownloadForm, the
         .direction(Direction::Vertical)
         .constraints([
             Constraint::Length(1),
-            Constraint::Length(1),
             Constraint::Length(3),
             Constraint::Length(1),
-            Constraint::Length(3),
-            Constraint::Length(1),
-            Constraint::Length(3),
+            Constraint::Min(9),
             Constraint::Length(1),
         ])
         .split(inner);
 
     frame.render_widget(
-        Paragraph::new("URL, magnet URI, .torrent path, or link-file path")
+        Paragraph::new("URL, magnet URI, .torrent path, or link-file path · Ctrl+B: browse")
             .style(Style::default().fg(theme.muted)),
         sections[0],
     );
 
+    // Full-width source field.
     draw_add_field(
         frame,
-        centered_horizontal_rect(92, sections[2]),
+        sections[1],
         "Source",
         form.source_input(),
         form.focused_field() == 0,
         theme,
     );
 
-    frame.render_widget(
-        Paragraph::new("Destination directory · Ctrl+B: browse")
-            .style(Style::default().fg(theme.muted)),
-        sections[3],
-    );
+    // Lower section: 70% configuration, 30% source preview.
+    let columns = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([
+            Constraint::Percentage(69),
+            Constraint::Length(1),
+            Constraint::Min(0),
+        ])
+        .split(sections[3]);
+
+    // Left side: destination above, two compact settings below.
+    let configuration = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(3),
+            Constraint::Length(1),
+            Constraint::Length(3),
+            Constraint::Min(0),
+        ])
+        .split(columns[0]);
 
     draw_add_field(
         frame,
-        centered_horizontal_rect(74, sections[4]),
-        "Destination",
+        configuration[0],
+        "Destination · Ctrl+B",
         form.destination_input(),
         form.focused_field() == 1,
         theme,
     );
 
-    frame.render_widget(
-        Paragraph::new("Download options · blank values use aria2 defaults")
-            .style(Style::default().fg(theme.muted)),
-        sections[5],
-    );
-
-    let option_row = centered_horizontal_rect(84, sections[6]);
-
-    let columns = Layout::default()
+    let option_fields = Layout::default()
         .direction(Direction::Horizontal)
-        .constraints([Constraint::Percentage(55), Constraint::Percentage(45)])
-        .split(option_row);
+        .constraints([
+            Constraint::Percentage(50),
+            Constraint::Length(1),
+            Constraint::Min(0),
+        ])
+        .split(configuration[2]);
 
     draw_add_field(
         frame,
-        centered_horizontal_rect(94, columns[0]),
+        option_fields[0],
         "Max download speed",
         form.speed_input(),
         form.focused_field() == 2,
@@ -252,19 +280,214 @@ pub(super) fn draw_add_dialog(frame: &mut Frame<'_>, form: &AddDownloadForm, the
 
     draw_add_field(
         frame,
-        centered_horizontal_rect(94, columns[1]),
+        option_fields[2],
         "Connections/server",
         form.connection_input(),
         form.focused_field() == 3,
         theme,
     );
 
+    draw_source_preview(frame, columns[2], preview, theme);
+
     frame.render_widget(
-        Paragraph::new("Tab/Shift+Tab: fields    Enter: add    Esc: cancel")
+        Paragraph::new("Tab / Shift+Tab: navigate    Enter: add    Esc: cancel")
             .alignment(Alignment::Center)
             .style(Style::default().fg(theme.muted)),
-        sections[7],
+        sections[4],
     );
+}
+
+fn draw_source_preview(frame: &mut Frame<'_>, area: Rect, preview: &SourcePreview, theme: &Theme) {
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(theme.border))
+        .title(" Link Preview ")
+        .title_alignment(Alignment::Center);
+
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+
+    let mut lines = Vec::new();
+
+    match &preview.state {
+        SourcePreviewState::Empty => {
+            lines.extend([
+                Line::from(""),
+                Line::from("Enter a source"),
+                Line::from("to inspect it."),
+                Line::from(""),
+                Line::from("Direct links and"),
+                Line::from("link files are"),
+                Line::from("checked here."),
+            ]);
+        }
+
+        SourcePreviewState::Checking => {
+            lines.extend([
+                Line::from(""),
+                Line::from(Span::styled(
+                    "Inspecting source...",
+                    Style::default().fg(theme.accent),
+                )),
+                Line::from(""),
+                Line::from("Following redirects"),
+                Line::from("and checking the"),
+                Line::from("response."),
+            ]);
+        }
+
+        SourcePreviewState::Magnet => {
+            lines.extend([
+                Line::from(Span::styled(
+                    "Magnet link",
+                    Style::default().fg(theme.accent),
+                )),
+                Line::from(""),
+                Line::from("Metadata and the"),
+                Line::from("file list are"),
+                Line::from("retrieved by aria2"),
+                Line::from("after adding."),
+            ]);
+        }
+
+        SourcePreviewState::TorrentFile { filename, size } => {
+            lines.extend([
+                Line::from(Span::styled(
+                    "Torrent file",
+                    Style::default().fg(theme.accent),
+                )),
+                Line::from(""),
+                Line::from(format!("Name: {filename}")),
+                Line::from(format!("Size: {}", format_bytes(*size))),
+                Line::from(""),
+                Line::from("aria2 will read its"),
+                Line::from("metadata after"),
+                Line::from("adding it."),
+            ]);
+        }
+
+        SourcePreviewState::Direct(result) => {
+            append_link_result_lines(&mut lines, result, theme);
+        }
+
+        SourcePreviewState::LinkFile { entries } => {
+            let usable = entries
+                .iter()
+                .filter(|entry| entry.result.is_usable())
+                .count();
+
+            lines.push(Line::from(Span::styled(
+                format!("{} links found", entries.len()),
+                Style::default().fg(theme.accent),
+            )));
+            lines.push(Line::from(format!("{usable} appear usable")));
+
+            for entry in entries.iter().take(7) {
+                let (symbol, style) = match &entry.result {
+                    LinkCheckResult::DirectFile(_) => ("✓", Style::default().fg(theme.accent)),
+                    LinkCheckResult::Unverified(_) => {
+                        ("?", Style::default().fg(theme.ansi[ANSI_BRIGHT_YELLOW]))
+                    }
+                    LinkCheckResult::WebPage { .. } | LinkCheckResult::Unavailable(_) => {
+                        ("✕", Style::default().fg(theme.ansi[ANSI_BRIGHT_RED]))
+                    }
+                };
+
+                let label = entry
+                    .url
+                    .rsplit('/')
+                    .next()
+                    .filter(|part| !part.is_empty())
+                    .unwrap_or(&entry.url);
+
+                lines.push(Line::from(vec![
+                    Span::styled(format!("{symbol} "), style),
+                    Span::raw(label.to_owned()),
+                ]));
+            }
+
+            if entries.len() > 7 {
+                lines.push(Line::from(format!("… and {} more", entries.len() - 7)));
+            }
+        }
+
+        SourcePreviewState::Invalid(message) => {
+            lines.extend([
+                Line::from(Span::styled(
+                    "Source problem",
+                    Style::default().fg(theme.ansi[ANSI_BRIGHT_RED]),
+                )),
+                Line::from(""),
+                Line::from(message.as_str()),
+            ]);
+        }
+    }
+
+    frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: true }), inner);
+}
+
+fn append_link_result_lines(
+    lines: &mut Vec<Line<'static>>,
+    result: &LinkCheckResult,
+    theme: &Theme,
+) {
+    match result {
+        LinkCheckResult::DirectFile(info) => {
+            lines.push(Line::from(Span::styled(
+                "Direct file detected",
+                Style::default().fg(theme.accent),
+            )));
+            lines.push(Line::from(format!("HTTP status: {}", info.status)));
+            lines.push(Line::from(format!("Name: {}", info.filename)));
+            lines.push(Line::from(format!("Type: {}", info.content_type)));
+
+            if let Some(size) = info.size {
+                lines.push(Line::from(format!("Size: {}", format_bytes(size))));
+            } else {
+                lines.push(Line::from("Size: unknown"));
+            }
+
+            lines.push(Line::from(""));
+            lines.push(Line::from("Resolved URL:"));
+            lines.push(Line::from(info.final_url.clone()));
+        }
+
+        LinkCheckResult::WebPage {
+            status,
+            final_url,
+            content_type,
+        } => {
+            lines.push(Line::from(Span::styled(
+                "Web page detected",
+                Style::default().fg(theme.ansi[ANSI_BRIGHT_RED]),
+            )));
+            lines.push(Line::from(""));
+            lines.push(Line::from(format!("HTTP status: {status}")));
+            lines.push(Line::from(format!("Type: {content_type}")));
+            lines.push(Line::from(""));
+            lines.push(Line::from("This looks like a web page,"));
+            lines.push(Line::from("not a direct file URL."));
+            lines.push(Line::from(final_url.clone()));
+        }
+
+        LinkCheckResult::Unavailable(message) => {
+            lines.push(Line::from(Span::styled(
+                "Link unavailable",
+                Style::default().fg(theme.ansi[ANSI_BRIGHT_RED]),
+            )));
+            lines.push(Line::from(""));
+            lines.push(Line::from(message.clone()));
+        }
+
+        LinkCheckResult::Unverified(message) => {
+            lines.push(Line::from(Span::styled(
+                "Not verified",
+                Style::default().fg(theme.ansi[ANSI_BRIGHT_YELLOW]),
+            )));
+            lines.push(Line::from(""));
+            lines.push(Line::from(message.clone()));
+        }
+    }
 }
 
 pub(super) fn draw_directory_picker_dialog(
@@ -318,13 +541,7 @@ pub(super) fn draw_directory_picker_dialog(
         .iter()
         .map(|entry| {
             let name = entry.display_name(picker.is_drive_list());
-
-            let label = if entry.is_directory() {
-                format!("[DIR]  {name}/")
-            } else {
-                format!("[FILE] {name}")
-            };
-
+            let label = format!("{} {}", entry.icon(), name);
             ListItem::new(label)
         })
         .collect::<Vec<_>>();
@@ -742,6 +959,13 @@ pub(super) fn draw_torrent_prep_dialog(
     }
 
     lines.push(Line::from(""));
+
+    if preparation.can_cancel() {
+        lines.push(Line::from("Esc: cancel metadata retrieval"));
+    } else {
+        lines.push(Line::from("Reading local torrent metadata..."));
+    }
+
     lines.push(Line::from("AriaWatch remains responsive while this runs."));
 
     let dialog = Paragraph::new(lines).alignment(Alignment::Center).block(

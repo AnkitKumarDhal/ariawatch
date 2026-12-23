@@ -3,7 +3,10 @@ use ratatui_textarea::TextArea;
 use crate::{
     app_state::AppState,
     history::HistoryEntry,
-    ui::{AddDownloadForm, DirectoryPicker, PendingRemoval, TorrentPreparation, TorrentSelection},
+    ui::{
+        AddDownloadForm, DirectoryPicker, PendingRemoval, SourcePreview, TorrentPreparation,
+        TorrentSelection,
+    },
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -19,6 +22,9 @@ pub(super) struct LoopState {
     pub(super) show_exit_dialog: bool,
     pub(super) selected_exit_option: usize,
     pub(super) add_input: Option<AddDownloadForm>,
+    pub(super) source_preview: SourcePreview,
+    pub(super) source_preview_dirty: bool,
+    pub(super) source_preview_generation: u64,
     pub(super) pending_torrent_selection: Option<TorrentSelection>,
     pub(super) pending_torrent_preparation: Option<TorrentPreparation>,
     pub(super) pending_removal: Option<PendingRemoval>,
@@ -42,6 +48,9 @@ impl LoopState {
             show_exit_dialog: false,
             selected_exit_option: 0,
             add_input: None,
+            source_preview: SourcePreview::empty(),
+            source_preview_dirty: false,
+            source_preview_generation: 0,
             pending_torrent_selection: None,
             pending_torrent_preparation: None,
             pending_removal: None,

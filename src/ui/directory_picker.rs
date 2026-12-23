@@ -50,6 +50,21 @@ impl PickerEntry {
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_else(|| self.path.display().to_string())
     }
+
+    pub(super) fn icon(&self) -> &'static str {
+        if self.is_directory() {
+            "󰉋 "
+        } else if self
+            .path
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("torrent"))
+        {
+            "󰆧 "
+        } else {
+            "󰈙 "
+        }
+    }
 }
 
 pub(super) struct DirectoryPicker {
@@ -64,7 +79,7 @@ impl DirectoryPicker {
         let start = dirs::download_dir()
             .filter(|path| path.is_dir())
             .or_else(|| dirs::home_dir().filter(|path| path.is_dir()))
-            .or_else(|| {
+            .or({
                 #[cfg(unix)]
                 {
                     Path::new("/home").is_dir().then(|| PathBuf::from("/home"))

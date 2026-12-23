@@ -10,7 +10,7 @@ use crate::{
     logging,
     monitor::MonitorUpdate,
     ui::{
-        TorrentSelection,
+        SourcePreview, TorrentSelection,
         event_loop::{
             link_file_worker::{LinkFileWorker, LinkFileWorkerEvent},
             state::DashboardPane,
@@ -20,6 +20,8 @@ use crate::{
 };
 use crossterm::event::{self, Event};
 use ratatui::{Terminal, backend::CrosstermBackend};
+use source_preview_worker::{SourcePreviewWorker, SourcePreviewWorkerEvent};
+use state::LoopState;
 use std::{
     io,
     sync::{Arc, mpsc::Receiver},
@@ -27,9 +29,9 @@ use std::{
 };
 mod keyboard;
 mod link_file_worker;
+mod source_preview_worker;
 mod state;
 mod torrent_worker;
-use state::LoopState;
 
 fn sync_first_seen_dates(state: &mut AppState, history: &HistoryStore) {
     let missing_gids = state
@@ -83,12 +85,53 @@ pub(super) fn run(
 
     let torrent_worker = TorrentWorker::start(Arc::clone(backend))?;
     let link_file_worker = LinkFileWorker::start(Arc::clone(backend))?;
+    let source_preview_worker = SourcePreviewWorker::start()?;
     let workers = EventWorkers {
         torrent: &torrent_worker,
         link_file: &link_file_worker,
     };
 
     loop {
+        if ui.source_preview_dirty {
+            ui.source_preview_dirty = false;
+            ui.source_preview_generation = ui.source_preview_generation.wrapping_add(1);
+
+            let source = ui
+                .add_input
+                .as_ref()
+                .map(|form| form.source().to_owned())
+                .unwrap_or_default();
+
+            if source.trim().is_empty() {
+                ui.source_preview = SourcePreview::empty();
+            } else {
+                ui.source_preview = SourcePreview::checking(source.clone());
+
+                if let Err(error) =
+                    source_preview_worker.inspect(source.clone(), ui.source_preview_generation)
+                {
+                    ui.source_preview = SourcePreview::invalid(source, error);
+                }
+            }
+
+            ui.redraw_needed = true;
+        }
+
+        while let Ok(event) = source_preview_worker.try_recv() {
+            match event {
+                SourcePreviewWorkerEvent::Completed {
+                    generation,
+                    preview,
+                } if generation == ui.source_preview_generation => {
+                    ui.source_preview = preview;
+                    ui.redraw_needed = true;
+                }
+
+                // Ignore results belonging to an older source value.
+                SourcePreviewWorkerEvent::Completed { .. } => {}
+            }
+        }
+
         while let Ok(worker_event) = torrent_worker.try_recv() {
             match worker_event {
                 TorrentWorkerEvent::MetadataStarted { metadata_gid } => {
@@ -149,6 +192,11 @@ pub(super) fn run(
                     ui.pending_torrent_preparation = None;
                     logging::error(&format!("Torrent preparation failed: {error}"));
                     ui.status_message = String::from("Torrent preparation failed; see logs");
+                }
+
+                TorrentWorkerEvent::PreparationCancelled => {
+                    ui.pending_torrent_preparation = None;
+                    ui.status_message = String::from("Magnet metadata retrieval cancelled");
                 }
             }
 
@@ -259,6 +307,7 @@ pub(super) fn run(
                             show_exit_dialog: ui.show_exit_dialog,
                             selected_exit_option: ui.selected_exit_option,
                             add_input: ui.add_input.as_ref(),
+                            source_preview: &ui.source_preview,
                             pending_removal: ui.pending_removal.as_ref(),
                             history_entries: ui.history_view.as_deref(),
                             history_selection: ui.history_selection,
@@ -311,8 +360,15 @@ pub(super) fn run(
                     if ui.directory_picker.is_none()
                         && let Some(form) = ui.add_input.as_mut()
                     {
+                        let source_focused = form.focused_field() == 0;
+
                         form.active_input_mut()
                             .insert_str(normalize_pasted_text(&text));
+
+                        if source_focused {
+                            ui.source_preview_dirty = true;
+                        }
+
                         ui.redraw_needed = true;
                     }
                 }

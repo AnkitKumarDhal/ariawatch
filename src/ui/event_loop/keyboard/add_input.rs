@@ -151,6 +151,54 @@ pub(super) fn handle(
                 return;
             }
 
+            let is_uri = input_is_uri(&value);
+            let is_magnet = input_is_magnet(&value);
+            let is_local_torrent = input_is_local_torrent(&value);
+            let is_link_file = input_is_link_file(&value);
+
+            // Do not let arbitrary local files fall through to aria2.addTorrent.
+            if !is_uri && !is_local_torrent && !is_link_file {
+                ui.status_message = String::from(
+                    "Unsupported source. Allowed files: .torrent, .txt, .links, .list",
+                );
+                ui.redraw_needed = true;
+                return;
+            }
+
+            if !is_uri && !Path::new(&value).is_file() {
+                ui.status_message =
+                    String::from("Source file does not exist or is not a regular file");
+                ui.redraw_needed = true;
+                return;
+            }
+
+            // Direct URLs and link files must finish inspection before submission.
+            let validated_links = if is_link_file {
+                match ui.source_preview.validate_for_submission(&value) {
+                    Ok(Some(links)) => Some(links),
+                    Ok(None) => {
+                        ui.status_message = String::from("Link-file inspection returned no links");
+                        ui.redraw_needed = true;
+                        return;
+                    }
+                    Err(error) => {
+                        ui.status_message = error;
+                        ui.redraw_needed = true;
+                        return;
+                    }
+                }
+            } else {
+                None
+            };
+
+            if is_uri && !is_magnet {
+                if let Err(error) = ui.source_preview.validate_for_submission(&value) {
+                    ui.status_message = error;
+                    ui.redraw_needed = true;
+                    return;
+                }
+            }
+
             let options =
                 match DownloadOptions::from_inputs(&directory, &speed_limit, &max_connections) {
                     Ok(options) => options,
@@ -163,7 +211,7 @@ pub(super) fn handle(
 
             ui.add_input = None;
 
-            if input_is_magnet(&value) {
+            if is_magnet {
                 ui.status_message = queue_torrent_preparation(
                     ui,
                     torrent_worker,
@@ -172,7 +220,7 @@ pub(super) fn handle(
                     TorrentPreparationSource::Magnet,
                     "Retrieving magnet metadata...",
                 );
-            } else if input_is_local_torrent(&value) {
+            } else if is_local_torrent {
                 ui.status_message = queue_torrent_preparation(
                     ui,
                     torrent_worker,
@@ -181,22 +229,20 @@ pub(super) fn handle(
                     TorrentPreparationSource::LocalFile,
                     "Preparing local torrent...",
                 );
-            } else if input_is_link_file(&value) {
-                match link_file_worker.import_file(PathBuf::from(value), options) {
+            } else if is_link_file {
+                let links = validated_links.unwrap_or_default();
+
+                match link_file_worker.import_links(links, options) {
                     Ok(()) => {
-                        ui.status_message = String::from("Importing downloads from link file...");
+                        ui.status_message = String::from("Importing verified links...");
                     }
                     Err(error) => {
                         logging::warn(&format!("Could not queue link-file import: {error}"));
                         ui.status_message = error;
                     }
                 }
-            } else {
-                let result = if input_is_uri(&value) {
-                    backend.add_uri_with_options(&value, &options)
-                } else {
-                    backend.add_torrent_file(Path::new(&value))
-                };
+            } else if is_uri {
+                let result = backend.add_uri_with_options(&value, &options);
 
                 ui.status_message = match result {
                     Ok(gid) => format!("Added download: {gid}"),
@@ -218,10 +264,19 @@ pub(super) fn handle(
         KeyCode::Char('m') if key.modifiers.contains(KeyModifiers::CONTROL) => {}
 
         _ => {
+            let previous_source = ui.add_input.as_ref().map(|form| form.source().to_owned());
+
             if let Some(form) = ui.add_input.as_mut() {
                 form.active_input_mut().input(key);
-                ui.redraw_needed = true;
             }
+
+            let current_source = ui.add_input.as_ref().map(|form| form.source().to_owned());
+
+            if previous_source != current_source {
+                ui.source_preview_dirty = true;
+            }
+
+            ui.redraw_needed = true;
         }
     }
 }

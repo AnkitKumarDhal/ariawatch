@@ -13,7 +13,8 @@ use crate::{
     app_state::AppState,
     history::HistoryEntry,
     ui::{
-        AddDownloadForm, DirectoryPicker, Theme, TorrentPreparation, TorrentSelection,
+        AddDownloadForm, DirectoryPicker, SourcePreview, Theme, TorrentPreparation,
+        TorrentSelection,
         dialogs::{draw_directory_picker_dialog, draw_download_files_dialog, draw_search_dialog},
     },
 };
@@ -30,6 +31,7 @@ pub(super) struct DrawContext<'a> {
     pub(super) show_exit_dialog: bool,
     pub(super) selected_exit_option: usize,
     pub(super) add_input: Option<&'a AddDownloadForm>,
+    pub(super) source_preview: &'a SourcePreview,
     pub(super) pending_removal: Option<&'a PendingRemoval>,
     pub(super) history_entries: Option<&'a [HistoryEntry]>,
     pub(super) history_selection: usize,
@@ -55,6 +57,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, context: DrawContext<'_>) {
         show_exit_dialog,
         selected_exit_option,
         add_input,
+        source_preview,
         pending_removal,
         history_entries,
         history_selection,
@@ -123,7 +126,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, context: DrawContext<'_>) {
     }
 
     if let Some(input) = add_input {
-        draw_add_dialog(frame, input, theme);
+        draw_add_dialog(frame, input, source_preview, theme);
     }
 
     if let Some(picker) = directory_picker {

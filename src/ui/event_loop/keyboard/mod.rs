@@ -8,7 +8,7 @@ use crate::{
         event_loop::{EventWorkers, LoopState},
     },
 };
-use crossterm::event::{KeyEvent, KeyEventKind};
+use crossterm::event::{KeyCode, KeyEvent, KeyEventKind};
 mod add_input;
 mod directory_picker;
 mod exit_dialog;
@@ -36,6 +36,25 @@ pub(super) fn handle_key(
         directory_picker::handle(key, ui);
     } else if ui.pending_torrent_selection.is_some() {
         torrent_selection::handle(key, ui, workers.torrent);
+    } else if ui.pending_torrent_preparation.is_some() {
+        if key.code == KeyCode::Esc {
+            let can_cancel = ui
+                .pending_torrent_preparation
+                .as_ref()
+                .is_some_and(|preparation| preparation.can_cancel());
+
+            if can_cancel {
+                match workers.torrent.cancel_preparation() {
+                    Ok(()) => {
+                        ui.status_message =
+                            String::from("Cancellation requested; stopping metadata retrieval...");
+                    }
+                    Err(error) => {
+                        ui.status_message = error;
+                    }
+                }
+            }
+        }
     } else if ui.pending_removal.is_some() {
         removal::handle(key, ui, state, backend, history);
     } else if ui.search_input.is_some() {
