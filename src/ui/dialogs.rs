@@ -177,9 +177,8 @@ pub(super) fn draw_add_dialog(
     preview: &SourcePreview,
     theme: &Theme,
 ) {
-    // A fixed maximum width prevents the form from becoming enormous
-    // on ultrawide terminals.
-    let area = centered_rect_fixed_width(112, 20, frame.area());
+    // A fixed maximum width prevents the form from becoming enormous on ultrawide terminals.
+    let area = centered_rect_fixed_width(112, 19, frame.area());
     frame.render_widget(Clear, area);
 
     let block = Block::default()
@@ -204,7 +203,7 @@ pub(super) fn draw_add_dialog(
         .split(inner);
 
     frame.render_widget(
-        Paragraph::new("URL, magnet URI, .torrent path, or link-file path · Ctrl+B: browse")
+        Paragraph::new("URL, magnet URI, .torrent path, or link-file path")
             .style(Style::default().fg(theme.muted)),
         sections[0],
     );
@@ -213,7 +212,7 @@ pub(super) fn draw_add_dialog(
     draw_add_field(
         frame,
         sections[1],
-        "Source",
+        "Source · Ctrl+B: browse",
         form.source_input(),
         form.focused_field() == 0,
         theme,
@@ -223,7 +222,7 @@ pub(super) fn draw_add_dialog(
     let columns = Layout::default()
         .direction(Direction::Horizontal)
         .constraints([
-            Constraint::Percentage(69),
+            Constraint::Percentage(60),
             Constraint::Length(1),
             Constraint::Min(0),
         ])
@@ -236,14 +235,15 @@ pub(super) fn draw_add_dialog(
             Constraint::Length(3),
             Constraint::Length(1),
             Constraint::Length(3),
-            Constraint::Min(0),
+            Constraint::Length(1),
+            Constraint::Length(3),
         ])
         .split(columns[0]);
 
     draw_add_field(
         frame,
         configuration[0],
-        "Destination · Ctrl+B",
+        "Destination · Ctrl+B: browse",
         form.destination_input(),
         form.focused_field() == 1,
         theme,
@@ -273,6 +273,15 @@ pub(super) fn draw_add_dialog(
         "Connections/server",
         form.connection_input(),
         form.focused_field() == 3,
+        theme,
+    );
+
+    draw_add_field(
+        frame,
+        configuration[4],
+        "Custom filename · optional",
+        form.filename_input(),
+        form.focused_field() == 4,
         theme,
     );
 

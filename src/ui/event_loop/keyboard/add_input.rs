@@ -143,6 +143,7 @@ pub(super) fn handle(
             let directory = form.destination().to_owned();
             let speed_limit = form.max_download_limit().to_owned();
             let max_connections = form.max_connections_per_server().to_owned();
+            let output_filename = form.output_filename().to_owned();
 
             if value.is_empty() {
                 ui.status_message =
@@ -191,6 +192,28 @@ pub(super) fn handle(
                 None
             };
 
+            if !output_filename.trim().is_empty() {
+                if is_magnet || is_local_torrent {
+                    ui.status_message = String::from(
+                        "Custom filenames are not supported for torrent or magnet downloads",
+                    );
+                    ui.redraw_needed = true;
+                    return;
+                }
+
+                if is_link_file
+                    && validated_links
+                        .as_ref()
+                        .is_none_or(|links| links.len() != 1)
+                {
+                    ui.status_message = String::from(
+                        "A custom filename can only be used with a link file containing exactly one link",
+                    );
+                    ui.redraw_needed = true;
+                    return;
+                }
+            }
+
             if is_uri
                 && !is_magnet
                 && let Err(error) = ui.source_preview.validate_for_submission(&value)
@@ -200,15 +223,19 @@ pub(super) fn handle(
                 return;
             }
 
-            let options =
-                match DownloadOptions::from_inputs(&directory, &speed_limit, &max_connections) {
-                    Ok(options) => options,
-                    Err(error) => {
-                        ui.status_message = error;
-                        ui.redraw_needed = true;
-                        return;
-                    }
-                };
+            let options = match DownloadOptions::from_inputs(
+                &directory,
+                &speed_limit,
+                &max_connections,
+                &output_filename,
+            ) {
+                Ok(options) => options,
+                Err(error) => {
+                    ui.status_message = error;
+                    ui.redraw_needed = true;
+                    return;
+                }
+            };
 
             ui.add_input = None;
 

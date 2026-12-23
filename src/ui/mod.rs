@@ -60,6 +60,7 @@ pub(super) struct AddDownloadForm {
     destination: TextArea<'static>,
     max_download_limit: TextArea<'static>,
     max_connections_per_server: TextArea<'static>,
+    output_filename: TextArea<'static>,
     active_field: usize,
 }
 
@@ -69,17 +70,20 @@ impl Default for AddDownloadForm {
         let mut destination = TextArea::default();
         let mut max_download_limit = TextArea::default();
         let mut max_connections_per_server = TextArea::default();
+        let mut output_filename = TextArea::default();
 
         source.set_cursor_line_style(ratatui::style::Style::default());
         destination.set_cursor_line_style(ratatui::style::Style::default());
         max_download_limit.set_cursor_line_style(ratatui::style::Style::default());
         max_connections_per_server.set_cursor_line_style(ratatui::style::Style::default());
+        output_filename.set_cursor_line_style(ratatui::style::Style::default());
 
         let mut form = Self {
             source,
             destination,
             max_download_limit,
             max_connections_per_server,
+            output_filename,
             active_field: 0,
         };
 
@@ -130,7 +134,8 @@ impl AddDownloadForm {
             0 => &mut self.source,
             1 => &mut self.destination,
             2 => &mut self.max_download_limit,
-            _ => &mut self.max_connections_per_server,
+            3 => &mut self.max_connections_per_server,
+            _ => &mut self.output_filename,
         }
     }
 
@@ -140,9 +145,9 @@ impl AddDownloadForm {
 
     pub(super) fn cycle_focus(&mut self, reverse: bool) {
         self.active_field = if reverse {
-            (self.active_field + 3) % 4
+            (self.active_field + 4) % 5
         } else {
-            (self.active_field + 1) % 4
+            (self.active_field + 1) % 5
         };
 
         self.update_cursor_styles();
@@ -177,6 +182,18 @@ impl AddDownloadForm {
         self.update_cursor_styles();
     }
 
+    pub(super) fn output_filename(&self) -> &str {
+        self.output_filename
+            .lines()
+            .first()
+            .map(String::as_str)
+            .unwrap_or("")
+    }
+
+    pub(super) fn filename_input(&self) -> &TextArea<'static> {
+        &self.output_filename
+    }
+
     fn update_cursor_styles(&mut self) {
         let hidden = Style::default();
         let visible = Style::default().add_modifier(Modifier::REVERSED);
@@ -203,6 +220,13 @@ impl AddDownloadForm {
 
         self.max_connections_per_server
             .set_cursor_style(if self.active_field == 3 {
+                visible
+            } else {
+                hidden
+            });
+
+        self.output_filename
+            .set_cursor_style(if self.active_field == 4 {
                 visible
             } else {
                 hidden

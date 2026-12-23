@@ -632,7 +632,9 @@ mod control_tests {
 
     #[test]
     fn builds_add_uri_request_with_per_download_options() {
-        let options = DownloadOptions::from_inputs("/mnt/storage/Downloads", "2M", "").unwrap();
+        let options =
+            DownloadOptions::from_inputs("/mnt/storage/Downloads", "2M", "", "renamed.zip")
+                .unwrap();
 
         let request =
             build_add_uri_request_with_options("https://example.com/file.zip", &options, None)
@@ -644,5 +646,6 @@ mod control_tests {
         assert_eq!(value["params"][0][0], "https://example.com/file.zip");
         assert_eq!(value["params"][1]["dir"], "/mnt/storage/Downloads");
         assert_eq!(value["params"][1]["max-download-limit"], "2M");
+        assert_eq!(value["params"][1]["out"], "renamed.zip");
     }
 }

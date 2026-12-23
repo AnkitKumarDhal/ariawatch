@@ -417,7 +417,9 @@ mod tests {
 
     #[test]
     fn combines_file_selection_with_per_download_options() {
-        let options = DownloadOptions::from_inputs("/mnt/storage/Downloads", "2M", "4").unwrap();
+        let options =
+            DownloadOptions::from_inputs("/mnt/storage/Downloads", "2M", "4", "renamed.zip")
+                .unwrap();
 
         let rpc_options = build_torrent_selection_options(&[1, 3, 5], &options).unwrap();
 
@@ -425,5 +427,6 @@ mod tests {
         assert_eq!(rpc_options["dir"], "/mnt/storage/Downloads");
         assert_eq!(rpc_options["max-download-limit"], "2M");
         assert!(!rpc_options.contains_key("max-connection-per-server"));
+        assert!(!rpc_options.contains_key("out"));
     }
 }
