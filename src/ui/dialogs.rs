@@ -72,17 +72,6 @@ fn centered_rect_fixed_width(width: u16, height: u16, area: Rect) -> Rect {
     )
 }
 
-fn centered_horizontal_rect(percent: u16, area: Rect) -> Rect {
-    let width = (u32::from(area.width) * u32::from(percent) / 100) as u16;
-
-    Rect::new(
-        area.x + area.width.saturating_sub(width) / 2,
-        area.y,
-        width,
-        area.height,
-    )
-}
-
 // this just draws the thing above
 pub(super) fn draw_exit_dialog(frame: &mut Frame<'_>, selected: usize, theme: &Theme) {
     //responsive layout

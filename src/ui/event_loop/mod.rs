@@ -216,11 +216,6 @@ pub(super) fn run(
                         format!("Added {added} of {total}; {failed} failed (see logs)")
                     };
                 }
-
-                LinkFileWorkerEvent::Failed(error) => {
-                    logging::error(&format!("Link-file import failed: {error}"));
-                    ui.status_message = format!("Link-file import failed: {error}")
-                }
             }
 
             ui.redraw_needed = true;

@@ -20,7 +20,6 @@ pub(super) enum LinkFileWorkerEvent {
         added: usize,
         failed: usize,
     },
-    Failed(String),
 }
 
 #[derive(Debug, PartialEq, Eq)]
