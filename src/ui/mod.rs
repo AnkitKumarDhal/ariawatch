@@ -3,6 +3,7 @@ mod dialogs;
 mod directory_picker;
 mod event_loop;
 mod formatting;
+mod input;
 mod render;
 mod source_preview;
 mod theme;
@@ -299,10 +300,15 @@ impl AddDownloadForm {
         self.output_filename_manually_edited = true;
     }
 
-    fn preview_matches_source(&self, preview: &SourcePreview) -> bool {
-        let source = self.source().trim().trim_start_matches('\u{feff}').trim();
+    fn normalized_source(&self) -> Option<String> {
+        input::normalize_text_input(self.source())
+            .ok()
+            .filter(|source| !source.is_empty())
+    }
 
-        !source.is_empty() && preview.source == source
+    fn preview_matches_source(&self, preview: &SourcePreview) -> bool {
+        self.normalized_source()
+            .is_some_and(|source| preview.source == source)
     }
 
     fn effective_directory(&self, preview: &SourcePreview) -> String {
@@ -322,7 +328,8 @@ impl AddDownloadForm {
             return base_directory.to_owned();
         }
 
-        let source_path = Path::new(self.source());
+        let normalized_source = self.normalized_source().unwrap_or_default();
+        let source_path = Path::new(&normalized_source);
         let folder_name = source_path
             .file_stem()
             .map(|name| name.to_string_lossy().into_owned())
@@ -852,6 +859,42 @@ mod add_download_form_tests {
         assert_eq!(
             super::safe_batch_directory_name("my:download?list"),
             "my_download_list"
+        );
+    }
+
+    #[test]
+    fn quoted_link_file_path_matches_preview_and_uses_normalized_batch_name() {
+        let defaults = DownloadDefaults {
+            directory: String::from("/home/user/Downloads"),
+            max_download_limit: String::from("0"),
+            max_connections_per_server: String::from("1"),
+        };
+
+        let mut form = AddDownloadForm::new(defaults);
+
+        form.set_source("\"/home/user/Downloads/download_link_file_1.txt\"");
+
+        let preview = SourcePreview {
+            source: String::from("/home/user/Downloads/download_link_file_1.txt"),
+            state: SourcePreviewState::LinkFile {
+                entries: vec![
+                    LinkPreviewEntry {
+                        url: String::from("https://example.com/one.zip"),
+                        result: LinkCheckResult::Unverified(String::from("test")),
+                    },
+                    LinkPreviewEntry {
+                        url: String::from("https://example.com/two.zip"),
+                        result: LinkCheckResult::Unverified(String::from("test")),
+                    },
+                ],
+            },
+        };
+
+        assert!(form.preview_matches_source(&preview));
+
+        assert_eq!(
+            form.effective_directory(&preview),
+            "/home/user/Downloads/download_link_file_1"
         );
     }
 }

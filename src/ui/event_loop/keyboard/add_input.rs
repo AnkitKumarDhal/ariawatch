@@ -6,52 +6,11 @@ use crate::{
     ui::{
         DirectoryPicker, PickerMode, TorrentPreparation, TorrentPreparationSource,
         event_loop::{LinkFileWorker, TorrentWorker, torrent_worker::TorrentSource},
+        input::{SourceKind, parse_source_input},
     },
 };
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use std::path::{Path, PathBuf};
-
-// checks if input is a URI or not
-fn input_is_uri(input: &str) -> bool {
-    let lower = input.to_ascii_lowercase();
-
-    [
-        "http://", "https://", "ftp://", "ftps://", "sftp://", "magnet:?",
-    ]
-    .iter()
-    .any(|prefix| lower.starts_with(prefix))
-}
-
-// Magnets need the special metadata-retrieval workflow
-fn input_is_magnet(input: &str) -> bool {
-    input.to_ascii_lowercase().starts_with("magnet:?")
-}
-
-// removes invisible characters that can occasionaly appear when copying URLs from websites or formatted text
-fn normalize_input(input: &str) -> &str {
-    input.trim().trim_start_matches('\u{feff}').trim()
-}
-
-// identifies local .torrent files
-fn input_is_local_torrent(input: &str) -> bool {
-    !input_is_uri(input)
-        && Path::new(input)
-            .extension()
-            .and_then(|extension| extension.to_str())
-            .is_some_and(|extension| extension.eq_ignore_ascii_case("torrent"))
-}
-
-// identifies plain-text files containing donwload links
-fn input_is_link_file(input: &str) -> bool {
-    Path::new(input)
-        .extension()
-        .and_then(|extension| extension.to_str())
-        .is_some_and(|extension| {
-            extension.eq_ignore_ascii_case("txt")
-                || extension.eq_ignore_ascii_case("links")
-                || extension.eq_ignore_ascii_case("list")
-        })
-}
 
 // queues torrent prep without making the keyboard handler wait for it
 fn queue_torrent_preparation(
@@ -139,33 +98,36 @@ pub(super) fn handle(
                 return;
             };
 
-            let value = normalize_input(form.source()).to_owned();
+            let parsed_source = match parse_source_input(form.source()) {
+                Ok(parsed) => parsed,
+                Err(error) => {
+                    ui.status_message = error;
+                    ui.redraw_needed = true;
+                    return;
+                }
+            };
+
+            let value = parsed_source.value;
+            let source_kind = parsed_source.kind;
+
             let directory = form.effective_directory(&ui.source_preview);
             let speed_limit = form.max_download_limit().to_owned();
             let max_connections = form.max_connections_per_server().to_owned();
             let output_filename = form.output_filename().to_owned();
 
-            if value.is_empty() {
+            if source_kind == SourceKind::Empty {
                 ui.status_message =
                     String::from("Enter a URL, magnet URI, .torrent path, or link-file path");
                 ui.redraw_needed = true;
                 return;
             }
 
-            let is_uri = input_is_uri(&value);
-            let is_magnet = input_is_magnet(&value);
-            let is_local_torrent = input_is_local_torrent(&value);
-            let is_link_file = input_is_link_file(&value);
+            let is_uri = matches!(source_kind, SourceKind::Uri | SourceKind::Magnet);
+            let is_magnet = source_kind == SourceKind::Magnet;
+            let is_local_torrent = source_kind == SourceKind::TorrentFile;
+            let is_link_file = source_kind == SourceKind::LinkFile;
 
-            // Do not let arbitrary local files fall through to aria2.addTorrent.
-            if !is_uri && !is_local_torrent && !is_link_file {
-                ui.status_message = String::from(
-                    "Unsupported source. Allowed files: .torrent, .txt, .links, .list",
-                );
-                ui.redraw_needed = true;
-                return;
-            }
-
+            // Supported local files must exist and be regular files.
             if !is_uri && !Path::new(&value).is_file() {
                 ui.status_message =
                     String::from("Source file does not exist or is not a regular file");
@@ -314,53 +276,5 @@ pub(super) fn handle(
 
             ui.redraw_needed = true;
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use crate::ui::event_loop::keyboard::add_input::input_is_link_file;
-
-    use super::{input_is_magnet, input_is_uri, normalize_input};
-
-    #[test]
-    fn recognizes_standard_magnet_links() {
-        let input = "magnet:?xt=urn:btih:0123456789abcdef";
-
-        assert!(input_is_magnet(input));
-        assert!(input_is_uri(input));
-    }
-
-    #[test]
-    fn recognizes_magnet_links_case_insensitively() {
-        let input = "MAGNET:?xt=urn:btih:0123456789abcdef";
-
-        assert!(input_is_magnet(input));
-        assert!(input_is_uri(input));
-    }
-
-    #[test]
-    fn removes_leading_bom_from_pasted_magnet_links() {
-        let input = "\u{feff}magnet:?xt=urn:btih:0123456789abcdef";
-        let normalized = normalize_input(input);
-
-        assert_eq!(normalized, "magnet:?xt=urn:btih:0123456789abcdef");
-        assert!(input_is_magnet(normalized));
-        assert!(input_is_uri(normalized));
-    }
-
-    #[test]
-    fn recognizes_supported_link_file_extensions() {
-        assert!(input_is_link_file("downloads.txt"));
-        assert!(input_is_link_file("downloads.links"));
-        assert!(input_is_link_file("downloads.list"));
-        assert!(input_is_link_file("downloads.TXT"));
-    }
-
-    #[test]
-    fn does_not_recognize_unrelated_file_extensions() {
-        assert!(!input_is_link_file("archive.zip"));
-        assert!(!input_is_link_file("torrent.torrent"));
-        assert!(!input_is_link_file("downloads.md"));
     }
 }

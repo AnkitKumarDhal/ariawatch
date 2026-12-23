@@ -6,7 +6,11 @@ use reqwest::{
 };
 use std::{fs, path::Path, sync::mpsc, time::Duration};
 
-use crate::{aria2::validate_download_uri, link_file::parse_link_file};
+use crate::{
+    aria2::validate_download_uri,
+    link_file::parse_link_file,
+    ui::input::{SourceKind, parse_source_input},
+};
 
 #[derive(Debug, Clone)]
 pub(super) struct SourcePreview {
@@ -93,26 +97,32 @@ impl SourcePreview {
     }
 
     pub(super) fn inspect(source: &str) -> Self {
-        let source = source.trim().trim_start_matches('\u{feff}').trim();
-        let source_owned = source.to_owned();
+        let parsed = match parse_source_input(source) {
+            Ok(parsed) => parsed,
+            Err(error) => {
+                return Self::invalid(source.to_owned(), error);
+            }
+        };
 
-        if source.is_empty() {
+        let source_owned = parsed.value.clone();
+
+        if parsed.kind == SourceKind::Empty {
             return Self::empty();
         }
 
-        if source.to_ascii_lowercase().starts_with("magnet:?") {
+        if parsed.kind == SourceKind::Magnet {
             return Self {
                 source: source_owned,
                 state: SourcePreviewState::Magnet,
             };
         }
 
-        if validate_download_uri(source).is_ok() {
-            let lower = source.to_ascii_lowercase();
+        if parsed.kind == SourceKind::Uri {
+            let lower = parsed.value.to_ascii_lowercase();
 
             let result = if lower.starts_with("http://") || lower.starts_with("https://") {
                 match build_client() {
-                    Ok(client) => inspect_http_url(&client, source),
+                    Ok(client) => inspect_http_url(&client, &parsed.value),
                     Err(error) => LinkCheckResult::Unavailable(error),
                 }
             } else {
@@ -127,7 +137,7 @@ impl SourcePreview {
             };
         }
 
-        let path = Path::new(source);
+        let path = Path::new(&parsed.value);
 
         let metadata = match fs::metadata(path) {
             Ok(metadata) if metadata.is_file() => metadata,
@@ -145,13 +155,7 @@ impl SourcePreview {
             }
         };
 
-        let extension = path
-            .extension()
-            .and_then(|extension| extension.to_str())
-            .unwrap_or("")
-            .to_ascii_lowercase();
-
-        if extension == "torrent" {
+        if parsed.kind == SourceKind::TorrentFile {
             return Self {
                 source: source_owned,
                 state: SourcePreviewState::TorrentFile {
@@ -162,15 +166,6 @@ impl SourcePreview {
                     size: metadata.len(),
                 },
             };
-        }
-
-        if !matches!(extension.as_str(), "txt" | "links" | "list") {
-            return Self::invalid(
-                source_owned,
-                String::from(
-                    "Unsupported source file. Allowed extensions: .torrent, .txt, .links, .list",
-                ),
-            );
         }
 
         let contents = match fs::read_to_string(path) {
@@ -493,5 +488,29 @@ mod tests {
     #[test]
     fn ignores_content_disposition_without_filename() {
         assert_eq!(filename_from_disposition("inline"), None);
+    }
+
+    #[test]
+    fn normalizes_quoted_magnet_before_previewing() {
+        let input = "\"MAGNET:?xt=urn:btih:0123456789abcdef\"";
+
+        let preview = super::SourcePreview::inspect(input);
+
+        assert_eq!(preview.source, "MAGNET:?xt=urn:btih:0123456789abcdef");
+
+        assert!(matches!(preview.state, super::SourcePreviewState::Magnet));
+    }
+
+    #[test]
+    fn rejects_malformed_quoted_source_during_preview() {
+        let input = "\"magnet:?xt=urn:btih:0123456789abcdef";
+
+        let preview = super::SourcePreview::inspect(input);
+
+        assert!(matches!(
+            preview.state,
+            super::SourcePreviewState::Invalid(ref message)
+                if message.contains("missing its closing quote")
+        ));
     }
 }
