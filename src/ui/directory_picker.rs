@@ -72,6 +72,7 @@ pub(super) struct DirectoryPicker {
     current_directory: Option<PathBuf>,
     entries: Vec<PickerEntry>,
     selected: usize,
+    parent_selections: Vec<PathBuf>,
 }
 
 impl DirectoryPicker {
@@ -90,16 +91,7 @@ impl DirectoryPicker {
             }
         }
 
-        // linux starts at /home when available
-        #[cfg(unix)]
-        {
-            let home_root = PathBuf::from("/home");
-            if home_root.is_dir() {
-                return Self::from_directory(home_root, mode);
-            }
-        }
-
-        // fallback for systems without the preferred starting locations
+        // linux starts at the current user's home dir
         let start = dirs::home_dir()
             .filter(|path| path.is_dir())
             .or_else(|| std::env::current_dir().ok())
@@ -116,6 +108,7 @@ impl DirectoryPicker {
             current_directory: Some(path),
             entries,
             selected: 0,
+            parent_selections: Vec::new(),
         })
     }
 
@@ -164,7 +157,11 @@ impl DirectoryPicker {
         };
 
         if entry.is_directory() {
+            let selected_path = entry.path.clone();
             self.load_directory(entry.path)?;
+
+            // remember which directory we entered
+            self.parent_selections.push(selected_path);
             Ok(None)
         } else {
             Ok(Some(entry.path))
@@ -192,7 +189,10 @@ impl DirectoryPicker {
                 parent.to_path_buf()
             };
 
-            return self.load_directory(parent);
+            self.load_directory(parent)?;
+            self.restore_parent_selection();
+
+            return Ok(());
         }
 
         #[cfg(windows)]
@@ -200,9 +200,24 @@ impl DirectoryPicker {
             self.current_directory = None;
             self.entries = available_drive_roots();
             self.selected = 0;
+            self.restore_parent_selection();
         }
 
         Ok(())
+    }
+
+    fn restore_parent_selection(&mut self) {
+        let Some(previous_path) = self.parent_selections.pop() else {
+            return;
+        };
+
+        if let Some(index) = self
+            .entries
+            .iter()
+            .position(|entry| entry.path == previous_path)
+        {
+            self.selected = index;
+        }
     }
 
     fn load_directory(&mut self, path: PathBuf) -> Result<(), String> {
@@ -384,14 +399,11 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn starts_at_home_root_when_available() {
+    fn starts_at_current_users_home_directory() {
         let picker = DirectoryPicker::open_default(PickerMode::Source).unwrap();
 
-        if PathBuf::from("/home").is_dir() {
-            assert_eq!(
-                picker.current_directory(),
-                Some(std::path::Path::new("/home"))
-            );
+        if let Some(home) = dirs::home_dir().filter(|path| path.is_dir()) {
+            assert_eq!(picker.current_directory(), Some(home.as_path()));
         }
     }
 
@@ -475,6 +487,69 @@ mod tests {
         assert_eq!(
             navigable_picker.current_directory(),
             Some(linked_directory.as_path())
+        );
+
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn restores_selection_when_navigating_back_through_nested_directories() {
+        let root = test_root();
+
+        let alpha = root.join("Alpha");
+        let beta = root.join("Beta");
+
+        let child_a = alpha.join("Child A");
+        let child_b = alpha.join("Child B");
+
+        fs::create_dir_all(&child_a).unwrap();
+        fs::create_dir_all(&child_b).unwrap();
+        fs::create_dir_all(&beta).unwrap();
+
+        let mut picker = DirectoryPicker::from_directory(root.clone(), PickerMode::Source).unwrap();
+
+        // Alpha is initially selected.
+        assert_eq!(
+            picker.entries()[picker.selected_index()].display_name(false),
+            "Alpha"
+        );
+
+        // Enter Alpha.
+        picker.open_selected().unwrap();
+
+        assert_eq!(picker.current_directory(), Some(alpha.as_path()));
+
+        // Move to Child B.
+        picker.move_next();
+
+        assert_eq!(
+            picker.entries()[picker.selected_index()].display_name(false),
+            "Child B"
+        );
+
+        // Enter Child B.
+        picker.open_selected().unwrap();
+
+        assert_eq!(picker.current_directory(), Some(child_b.as_path()));
+
+        // Return to Alpha. Child B should remain selected.
+        picker.go_parent().unwrap();
+
+        assert_eq!(picker.current_directory(), Some(alpha.as_path()));
+
+        assert_eq!(
+            picker.entries()[picker.selected_index()].display_name(false),
+            "Child B"
+        );
+
+        // Return to the original root. Alpha should remain selected.
+        picker.go_parent().unwrap();
+
+        assert_eq!(picker.current_directory(), Some(root.as_path()));
+
+        assert_eq!(
+            picker.entries()[picker.selected_index()].display_name(false),
+            "Alpha"
         );
 
         fs::remove_dir_all(root).unwrap();
