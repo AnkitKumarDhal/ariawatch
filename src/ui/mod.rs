@@ -105,7 +105,10 @@ impl AddDownloadForm {
     }
 
     fn save_location(&self, preview: &SourcePreview) -> String {
-        let directory = self.effective_directory(preview);
+        let directory = match self.effective_directory(preview) {
+            Ok(directory) => directory,
+            Err(error) => return format!("Invalid destination: {error}"),
+        };
 
         if !self.preview_matches_source(preview) {
             return with_trailing_separator(directory);
@@ -306,17 +309,27 @@ impl AddDownloadForm {
             .filter(|source| !source.is_empty())
     }
 
+    fn normalized_destination(&self) -> Result<String, String> {
+        let destination = input::normalize_text_input(self.destination())?;
+
+        if destination.contains('\0') {
+            return Err(String::from("Destination contains invalid null character"));
+        }
+
+        if destination.is_empty() {
+            Ok(self.defaults.directory.clone())
+        } else {
+            Ok(destination)
+        }
+    }
+
     fn preview_matches_source(&self, preview: &SourcePreview) -> bool {
         self.normalized_source()
             .is_some_and(|source| preview.source == source)
     }
 
-    fn effective_directory(&self, preview: &SourcePreview) -> String {
-        let base_directory = if self.destination().trim().is_empty() {
-            self.defaults.directory.as_str()
-        } else {
-            self.destination().trim()
-        };
+    fn effective_directory(&self, preview: &SourcePreview) -> Result<String, String> {
+        let base_directory = self.normalized_destination()?;
 
         let is_multi_link_file = self.preview_matches_source(preview)
             && matches!(
@@ -325,7 +338,7 @@ impl AddDownloadForm {
             );
 
         if !is_multi_link_file {
-            return base_directory.to_owned();
+            return Ok(base_directory);
         }
 
         let normalized_source = self.normalized_source().unwrap_or_default();
@@ -337,7 +350,7 @@ impl AddDownloadForm {
 
         let folder_name = safe_batch_directory_name(&folder_name);
 
-        append_remote_path(base_directory, &folder_name)
+        Ok(append_remote_path(&base_directory, &folder_name))
     }
 }
 
@@ -815,7 +828,7 @@ mod add_download_form_tests {
         };
 
         assert_eq!(
-            form.effective_directory(&preview),
+            form.effective_directory(&preview).unwrap(),
             "/home/user/Downloads/download_link_file_1"
         );
 
@@ -893,8 +906,94 @@ mod add_download_form_tests {
         assert!(form.preview_matches_source(&preview));
 
         assert_eq!(
-            form.effective_directory(&preview),
+            form.effective_directory(&preview).unwrap(),
             "/home/user/Downloads/download_link_file_1"
+        );
+    }
+
+    #[test]
+    fn normalizes_quoted_destination_for_multi_link_imports() {
+        let defaults = DownloadDefaults {
+            directory: String::from("/home/user/Downloads"),
+            max_download_limit: String::from("0"),
+            max_connections_per_server: String::from("1"),
+        };
+
+        let mut form = AddDownloadForm::new(defaults);
+
+        form.set_source("/home/user/Downloads/download_link_file_1.txt");
+        form.set_destination("\"/mnt/Media Library\"");
+
+        let preview = SourcePreview {
+            source: String::from("/home/user/Downloads/download_link_file_1.txt"),
+            state: SourcePreviewState::LinkFile {
+                entries: vec![
+                    LinkPreviewEntry {
+                        url: String::from("https://example.com/one.zip"),
+                        result: LinkCheckResult::Unverified(String::from("test")),
+                    },
+                    LinkPreviewEntry {
+                        url: String::from("https://example.com/two.zip"),
+                        result: LinkCheckResult::Unverified(String::from("test")),
+                    },
+                ],
+            },
+        };
+
+        assert_eq!(
+            form.effective_directory(&preview).unwrap(),
+            "/mnt/Media Library/download_link_file_1"
+        );
+
+        assert_eq!(
+            form.save_location(&preview),
+            "/mnt/Media Library/download_link_file_1/"
+        );
+    }
+
+    #[test]
+    fn normalizes_escaped_destination_spaces() {
+        let mut form = AddDownloadForm::new(DownloadDefaults::default());
+
+        form.set_destination(r"/mnt/My\ Media");
+
+        assert_eq!(form.normalized_destination().unwrap(), "/mnt/My Media");
+    }
+
+    #[test]
+    fn preserves_windows_unc_destination_paths() {
+        let mut form = AddDownloadForm::new(DownloadDefaults::default());
+
+        form.set_destination(r#""\\server\share\My Files""#);
+
+        assert_eq!(
+            form.normalized_destination().unwrap(),
+            r"\\server\share\My Files"
+        );
+    }
+
+    #[test]
+    fn rejects_malformed_destination_quotes() {
+        let mut form = AddDownloadForm::new(DownloadDefaults::default());
+
+        form.set_destination("\"/mnt/Media Library");
+
+        let error = form.normalized_destination().unwrap_err();
+
+        assert!(error.contains("missing its closing quote"));
+        assert!(form.effective_directory(&SourcePreview::empty()).is_err());
+    }
+
+    #[test]
+    fn rejects_null_characters_in_destination() {
+        let mut form = AddDownloadForm::new(DownloadDefaults::default());
+
+        form.set_destination("/mnt/Downloads\0");
+
+        assert!(
+            form.normalized_destination()
+                .unwrap_err()
+                .contains("null character")
         );
     }
 }

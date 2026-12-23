@@ -115,6 +115,15 @@ pub(super) fn handle(
             let max_connections = form.max_connections_per_server().to_owned();
             let output_filename = form.output_filename().to_owned();
 
+            let directory = match directory {
+                Ok(directory) => directory,
+                Err(error) => {
+                    ui.status_message = error;
+                    ui.redraw_needed = true;
+                    return;
+                }
+            };
+
             if source_kind == SourceKind::Empty {
                 ui.status_message =
                     String::from("Enter a URL, magnet URI, .torrent path, or link-file path");
