@@ -277,12 +277,30 @@ pub(super) fn draw_add_dialog(
         theme,
     );
 
+    let final_fields = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([
+            Constraint::Percentage(30),
+            Constraint::Length(1),
+            Constraint::Min(0),
+        ])
+        .split(configuration[4]);
+
     draw_add_field(
         frame,
-        configuration[4],
+        final_fields[0],
+        "Split (-s)",
+        form.split_input(),
+        form.focused_field() == 4,
+        theme,
+    );
+
+    draw_add_field(
+        frame,
+        final_fields[2],
         "Custom filename · optional",
         form.filename_input(),
-        form.focused_field() == 4,
+        form.focused_field() == 5,
         theme,
     );
 

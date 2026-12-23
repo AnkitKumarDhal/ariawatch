@@ -5,6 +5,7 @@ pub struct DownloadOptions {
     directory: Option<String>,
     max_dl_limit: Option<String>,
     max_connections_per_server: Option<u8>,
+    split: Option<u32>,
     output_filename: Option<String>,
 }
 
@@ -13,6 +14,7 @@ impl DownloadOptions {
         directory: &str,
         max_dl_limit: &str,
         max_connections_per_server: &str,
+        split: &str,
         output_filename: &str,
     ) -> Result<Self, String> {
         let directory = directory.trim();
@@ -49,6 +51,21 @@ impl DownloadOptions {
             Some(value)
         };
 
+        let split = split.trim();
+        let split = if split.is_empty() {
+            None
+        } else {
+            let value = split
+                .parse::<u32>()
+                .map_err(|_| String::from("Split must be a whole number"))?;
+
+            if value == 0 {
+                return Err(String::from("Split must be greater than 0"));
+            }
+
+            Some(value)
+        };
+
         let output_filename = output_filename.trim();
         let output_filename = if output_filename.is_empty() {
             None
@@ -76,6 +93,7 @@ impl DownloadOptions {
             directory,
             max_dl_limit,
             max_connections_per_server,
+            split,
             output_filename,
         })
     }
@@ -105,6 +123,7 @@ impl DownloadOptions {
         self.directory.is_none()
             && self.max_dl_limit.is_none()
             && self.max_connections_per_server.is_none()
+            && self.split.is_none()
             && self.output_filename.is_none()
     }
 
@@ -134,6 +153,10 @@ impl DownloadOptions {
             );
         }
 
+        if let Some(split) = self.split {
+            options.insert(String::from("split"), Value::String(split.to_string()));
+        }
+
         if let Some(filename) = &self.output_filename {
             options.insert(String::from("out"), Value::String(filename.clone()));
         };
@@ -155,6 +178,7 @@ pub struct DownloadDefaults {
     pub directory: String,
     pub max_download_limit: String,
     pub max_connections_per_server: String,
+    pub split: String,
 }
 
 impl Default for DownloadDefaults {
@@ -165,6 +189,7 @@ impl Default for DownloadDefaults {
             directory: String::from("Downloads"),
             max_download_limit: String::from("0"),
             max_connections_per_server: String::from("1"),
+            split: String::from("5"),
         }
     }
 }
@@ -191,10 +216,17 @@ impl DownloadDefaults {
             .and_then(Value::as_str)
             .unwrap_or("1");
 
+        let split = options
+            .get("split")
+            .and_then(Value::as_str)
+            .filter(|value| !value.trim().is_empty())
+            .unwrap_or("5");
+
         Ok(Self {
             directory: directory.to_owned(),
             max_download_limit: max_download_limit.to_owned(),
             max_connections_per_server: max_connections_per_server.to_owned(),
+            split: split.to_owned(),
         })
     }
 }
@@ -206,7 +238,7 @@ mod tests {
     #[test]
     fn accepts_destination_and_speed_limit() {
         let options =
-            DownloadOptions::from_inputs("/mnt/storage/Downloads", "2m", "4", "renamed.zip")
+            DownloadOptions::from_inputs("/mnt/storage/Downloads", "2m", "4", "5", "renamed.zip")
                 .unwrap();
         let rpc = options.as_rpc_options();
 
@@ -218,7 +250,7 @@ mod tests {
 
     #[test]
     fn empty_inputs_leave_aria2_defaults_unchanged() {
-        let options = DownloadOptions::from_inputs("", "", "", "").unwrap();
+        let options = DownloadOptions::from_inputs("", "", "", "", "").unwrap();
 
         assert!(options.is_empty());
         assert!(options.as_rpc_options().is_empty());
@@ -226,40 +258,40 @@ mod tests {
 
     #[test]
     fn accepts_unrestricted_speed_limit() {
-        let options = DownloadOptions::from_inputs("", "0", "", "").unwrap();
+        let options = DownloadOptions::from_inputs("", "0", "", "", "").unwrap();
 
         assert_eq!(options.as_rpc_options()["max-download-limit"], "0");
     }
 
     #[test]
     fn rejects_invalid_speed_limit_suffix() {
-        assert!(DownloadOptions::from_inputs("", "2MB", "", "").is_err());
-        assert!(DownloadOptions::from_inputs("", "512KB", "", "").is_err());
+        assert!(DownloadOptions::from_inputs("", "2MB", "", "", "").is_err());
+        assert!(DownloadOptions::from_inputs("", "512KB", "", "", "").is_err());
     }
 
     #[test]
     fn rejects_non_numeric_speed_limit() {
-        assert!(DownloadOptions::from_inputs("", "fast", "", "").is_err());
-        assert!(DownloadOptions::from_inputs("", "M", "", "").is_err());
+        assert!(DownloadOptions::from_inputs("", "fast", "", "", "").is_err());
+        assert!(DownloadOptions::from_inputs("", "M", "", "", "").is_err());
     }
 
     #[test]
     fn preserves_spaces_in_destination() {
         let options =
-            DownloadOptions::from_inputs("/mnt/storage/My Downloads", "", "", "").unwrap();
+            DownloadOptions::from_inputs("/mnt/storage/My Downloads", "", "", "", "").unwrap();
         assert_eq!(options.as_rpc_options()["dir"], "/mnt/storage/My Downloads");
     }
 
     #[test]
     fn rejects_invalid_connection_counts() {
-        assert!(DownloadOptions::from_inputs("", "", "0", "").is_err());
-        assert!(DownloadOptions::from_inputs("", "", "17", "").is_err());
-        assert!(DownloadOptions::from_inputs("", "", "many", "").is_err());
+        assert!(DownloadOptions::from_inputs("", "", "0", "", "").is_err());
+        assert!(DownloadOptions::from_inputs("", "", "17", "", "").is_err());
+        assert!(DownloadOptions::from_inputs("", "", "many", "", "").is_err());
     }
 
     #[test]
     fn torrent_options_exclude_http_connection_limit() {
-        let options = DownloadOptions::from_inputs("", "2M", "4", "").unwrap();
+        let options = DownloadOptions::from_inputs("", "2M", "4", "", "").unwrap();
         let rpc = options.as_torrent_rpc_options();
 
         assert_eq!(rpc["max-download-limit"], "2M");
@@ -268,22 +300,22 @@ mod tests {
 
     #[test]
     fn rejects_invalid_output_filenames() {
-        assert!(DownloadOptions::from_inputs("", "", "", "../file.zip").is_err());
-        assert!(DownloadOptions::from_inputs("", "", "", "folder/file.zip").is_err());
-        assert!(DownloadOptions::from_inputs("", "", "", "folder\\file.zip").is_err());
-        assert!(DownloadOptions::from_inputs("", "", "", ".").is_err());
+        assert!(DownloadOptions::from_inputs("", "", "", "../file.zip", "").is_err());
+        assert!(DownloadOptions::from_inputs("", "", "", "folder/file.zip", "").is_err());
+        assert!(DownloadOptions::from_inputs("", "", "", "folder\\file.zip", "").is_err());
+        assert!(DownloadOptions::from_inputs("", "", "", ".", "").is_err());
     }
 
     #[test]
     fn trims_custom_output_filename() {
-        let options = DownloadOptions::from_inputs("", "", "", "  renamed.zip  ").unwrap();
+        let options = DownloadOptions::from_inputs("", "", "", "", "  renamed.zip  ").unwrap();
 
         assert_eq!(options.as_rpc_options()["out"], "renamed.zip");
     }
 
     #[test]
     fn torrent_options_exclude_custom_filename() {
-        let options = DownloadOptions::from_inputs("", "", "", "renamed.zip").unwrap();
+        let options = DownloadOptions::from_inputs("", "", "", "", "renamed.zip").unwrap();
 
         let rpc = options.as_torrent_rpc_options();
 
@@ -313,5 +345,30 @@ mod tests {
         });
 
         assert!(DownloadDefaults::from_global_options(&value).is_err());
+    }
+
+    #[test]
+    fn accepts_custom_split_count() {
+        let options = DownloadOptions::from_inputs("", "", "", "16", "").unwrap();
+
+        assert_eq!(options.as_rpc_options()["split"], "16");
+    }
+
+    #[test]
+    fn rejects_invalid_split_counts() {
+        for value in ["0", "many", "-1", "4294967296"] {
+            assert!(
+                DownloadOptions::from_inputs("", "", "", value, "").is_err(),
+                "accepted invalid split count: {value}"
+            );
+        }
+    }
+
+    #[test]
+    fn split_is_excluded_from_torrent_options() {
+        let options = DownloadOptions::from_inputs("", "", "", "16", "").unwrap();
+
+        assert!(options.is_torrent_empty());
+        assert!(!options.as_torrent_rpc_options().contains_key("split"));
     }
 }

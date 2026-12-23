@@ -113,6 +113,7 @@ pub(super) fn handle(
             let directory = form.effective_directory(&ui.source_preview);
             let speed_limit = form.max_download_limit().to_owned();
             let max_connections = form.max_connections_per_server().to_owned();
+            let split = form.split().to_owned();
             let output_filename = form.output_filename().to_owned();
 
             let directory = match directory {
@@ -198,6 +199,7 @@ pub(super) fn handle(
                 &directory,
                 &speed_limit,
                 &max_connections,
+                &split,
                 &output_filename,
             ) {
                 Ok(options) => options,
@@ -266,7 +268,7 @@ pub(super) fn handle(
             let previous_source = ui.add_input.as_ref().map(|form| form.source().to_owned());
 
             if let Some(form) = ui.add_input.as_mut() {
-                if form.focused_field() == 4 {
+                if form.focused_field() == 5 {
                     form.mark_output_filename_edited();
                 }
 

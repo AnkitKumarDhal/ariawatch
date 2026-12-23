@@ -418,7 +418,7 @@ mod tests {
     #[test]
     fn combines_file_selection_with_per_download_options() {
         let options =
-            DownloadOptions::from_inputs("/mnt/storage/Downloads", "2M", "4", "renamed.zip")
+            DownloadOptions::from_inputs("/mnt/storage/Downloads", "2M", "4", "5", "renamed.zip")
                 .unwrap();
 
         let rpc_options = build_torrent_selection_options(&[1, 3, 5], &options).unwrap();

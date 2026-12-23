@@ -62,6 +62,7 @@ pub(super) struct AddDownloadForm {
     destination: TextArea<'static>,
     max_download_limit: TextArea<'static>,
     max_connections_per_server: TextArea<'static>,
+    split: TextArea<'static>,
     output_filename: TextArea<'static>,
     active_field: usize,
     defaults: DownloadDefaults,
@@ -81,12 +82,14 @@ impl AddDownloadForm {
         let mut max_download_limit = TextArea::new(vec![defaults.max_download_limit.clone()]);
         let mut max_connections_per_server =
             TextArea::new(vec![defaults.max_connections_per_server.clone()]);
+        let mut split = TextArea::new(vec![defaults.split.clone()]);
         let mut output_filename = TextArea::default();
 
         source.set_cursor_line_style(Style::default());
         destination.set_cursor_line_style(Style::default());
         max_download_limit.set_cursor_line_style(Style::default());
         max_connections_per_server.set_cursor_line_style(Style::default());
+        split.set_cursor_line_style(Style::default());
         output_filename.set_cursor_line_style(Style::default());
 
         let mut form = Self {
@@ -94,6 +97,7 @@ impl AddDownloadForm {
             destination,
             max_download_limit,
             max_connections_per_server,
+            split,
             output_filename,
             active_field: 0,
             defaults,
@@ -184,6 +188,7 @@ impl AddDownloadForm {
             1 => &mut self.destination,
             2 => &mut self.max_download_limit,
             3 => &mut self.max_connections_per_server,
+            4 => &mut self.split,
             _ => &mut self.output_filename,
         }
     }
@@ -194,9 +199,9 @@ impl AddDownloadForm {
 
     pub(super) fn cycle_focus(&mut self, reverse: bool) {
         self.active_field = if reverse {
-            (self.active_field + 4) % 5
+            (self.active_field + 5) % 6
         } else {
-            (self.active_field + 1) % 5
+            (self.active_field + 1) % 6
         };
 
         self.update_cursor_styles();
@@ -217,6 +222,14 @@ impl AddDownloadForm {
             .first()
             .map(String::as_str)
             .unwrap_or("")
+    }
+
+    pub(super) fn split(&self) -> &str {
+        self.split.lines().first().map(String::as_str).unwrap_or("")
+    }
+
+    pub(super) fn split_input(&self) -> &TextArea<'static> {
+        &self.split
     }
 
     pub(super) fn connection_input(&self) -> &TextArea<'static> {
@@ -275,8 +288,14 @@ impl AddDownloadForm {
                 hidden
             });
 
+        self.split.set_cursor_style(if self.active_field == 4 {
+            visible
+        } else {
+            hidden
+        });
+
         self.output_filename
-            .set_cursor_style(if self.active_field == 4 {
+            .set_cursor_style(if self.active_field == 5 {
                 visible
             } else {
                 hidden
@@ -758,6 +777,7 @@ mod add_download_form_tests {
             directory: String::from("/home/user/Downloads"),
             max_download_limit: String::from("0"),
             max_connections_per_server: String::from("1"),
+            split: String::from("5"),
         };
 
         let form = AddDownloadForm::new(defaults);
@@ -774,6 +794,7 @@ mod add_download_form_tests {
             directory: String::from("/home/user/Downloads"),
             max_download_limit: String::from("0"),
             max_connections_per_server: String::from("1"),
+            split: String::from("5"),
         };
 
         let mut form = AddDownloadForm::new(defaults);
@@ -806,6 +827,7 @@ mod add_download_form_tests {
             directory: String::from("/home/user/Downloads"),
             max_download_limit: String::from("0"),
             max_connections_per_server: String::from("1"),
+            split: String::from("5"),
         };
 
         let mut form = AddDownloadForm::new(defaults);
@@ -881,6 +903,7 @@ mod add_download_form_tests {
             directory: String::from("/home/user/Downloads"),
             max_download_limit: String::from("0"),
             max_connections_per_server: String::from("1"),
+            split: String::from("5"),
         };
 
         let mut form = AddDownloadForm::new(defaults);
@@ -917,6 +940,7 @@ mod add_download_form_tests {
             directory: String::from("/home/user/Downloads"),
             max_download_limit: String::from("0"),
             max_connections_per_server: String::from("1"),
+            split: String::from("5"),
         };
 
         let mut form = AddDownloadForm::new(defaults);

@@ -644,7 +644,7 @@ mod control_tests {
     #[test]
     fn builds_add_uri_request_with_per_download_options() {
         let options =
-            DownloadOptions::from_inputs("/mnt/storage/Downloads", "2M", "", "renamed.zip")
+            DownloadOptions::from_inputs("/mnt/storage/Downloads", "2M", "", "5", "renamed.zip")
                 .unwrap();
 
         let request =
