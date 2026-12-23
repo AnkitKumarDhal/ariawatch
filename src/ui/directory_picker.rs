@@ -74,6 +74,7 @@ pub(super) struct DirectoryPicker {
     selected: usize,
     parent_selections: Vec<PathBuf>,
     show_hidden: bool,
+    scroll_offset: usize,
 }
 
 impl DirectoryPicker {
@@ -90,6 +91,7 @@ impl DirectoryPicker {
                     selected: 0,
                     parent_selections: Vec::new(),
                     show_hidden: false,
+                    scroll_offset: 0,
                 });
             }
         }
@@ -113,6 +115,7 @@ impl DirectoryPicker {
             selected: 0,
             parent_selections: Vec::new(),
             show_hidden: false,
+            scroll_offset: 0,
         })
     }
 
@@ -130,6 +133,14 @@ impl DirectoryPicker {
 
     pub(super) fn selected_index(&self) -> usize {
         self.selected
+    }
+
+    pub(super) fn scroll_offset(&self) -> usize {
+        self.scroll_offset
+    }
+
+    pub(super) fn set_scroll_offset(&mut self, offset: usize) {
+        self.scroll_offset = offset;
     }
 
     pub(super) fn is_drive_list(&self) -> bool {
@@ -173,6 +184,7 @@ impl DirectoryPicker {
 
         self.entries = entries;
         self.show_hidden = show_hidden;
+        self.scroll_offset = 0;
 
         if let Some(selected_path) = selected_path
             && let Some(index) = self
@@ -238,6 +250,7 @@ impl DirectoryPicker {
             self.current_directory = None;
             self.entries = available_drive_roots();
             self.selected = 0;
+            self.scroll_offset = 0;
             self.restore_parent_selection();
         }
 
@@ -264,6 +277,7 @@ impl DirectoryPicker {
         self.current_directory = Some(path);
         self.entries = entries;
         self.selected = 0;
+        self.scroll_offset = 0;
 
         Ok(())
     }

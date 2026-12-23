@@ -503,9 +503,18 @@ fn append_link_result_lines<'a>(
     }
 }
 
+const DIRECTORY_PICKER_SCROLL_PADDING: usize = 3;
+
+fn directory_picker_list(items: Vec<ListItem<'static>>, selected_style: Style) -> List<'static> {
+    List::new(items)
+        .scroll_padding(DIRECTORY_PICKER_SCROLL_PADDING)
+        .highlight_style(selected_style)
+        .highlight_symbol("› ")
+}
+
 pub(super) fn draw_directory_picker_dialog(
     frame: &mut Frame<'_>,
-    picker: &DirectoryPicker,
+    picker: &mut DirectoryPicker,
     theme: &Theme,
 ) {
     let area = centered_rect(72, 75, frame.area());
@@ -572,14 +581,12 @@ pub(super) fn draw_directory_picker_dialog(
             sections[1],
         );
     } else {
-        let mut list_state = ListState::default();
+        let mut list_state = ListState::default().with_offset(picker.scroll_offset());
         list_state.select(Some(picker.selected_index()));
 
-        let list = List::new(items)
-            .highlight_style(theme.selected_style())
-            .highlight_symbol("› ");
-
+        let list = directory_picker_list(items, theme.selected_style());
         frame.render_stateful_widget(list, sections[1], &mut list_state);
+        picker.set_scroll_offset(list_state.offset());
     }
 
     let hidden_status = if picker.showing_hidden() {
@@ -1116,4 +1123,146 @@ pub(super) fn draw_download_files_dialog(
             .style(Style::default().fg(theme.muted)),
         sections[1],
     );
+}
+
+#[cfg(test)]
+mod directory_picker_scroll_tests {
+    use super::directory_picker_list;
+    use ratatui::{
+        Terminal,
+        backend::TestBackend,
+        style::Style,
+        widgets::{ListItem, ListState},
+    };
+
+    fn render_picker_list_with_offset(
+        terminal: &mut Terminal<TestBackend>,
+        scroll_offset: &mut usize,
+        selected_index: usize,
+    ) {
+        let mut state = ListState::default().with_offset(*scroll_offset);
+        state.select(Some(selected_index));
+
+        terminal
+            .draw(|frame| {
+                let items = (0..30)
+                    .map(|index| ListItem::new(format!("Entry {index}")))
+                    .collect();
+
+                let list = directory_picker_list(items, Style::default());
+
+                frame.render_stateful_widget(list, frame.area(), &mut state);
+            })
+            .unwrap();
+
+        *scroll_offset = state.offset();
+    }
+
+    #[test]
+    fn maintains_scroll_padding_when_reversing_direction() {
+        let backend = TestBackend::new(40, 10);
+        let mut terminal = Terminal::new(backend).unwrap();
+        let mut scroll_offset = 0;
+
+        // Scroll all the way down.
+        for selected in 0..30 {
+            render_picker_list_with_offset(&mut terminal, &mut scroll_offset, selected);
+
+            // While scrolling down, keep three entries below the cursor.
+            if (7..=26).contains(&selected) {
+                assert_eq!(
+                    selected - scroll_offset,
+                    6,
+                    "incorrect cursor position while scrolling down at {selected}"
+                );
+            }
+        }
+
+        assert_eq!(scroll_offset, 20);
+
+        // Now reverse direction and scroll all the way back up.
+        for selected in (0..29).rev() {
+            render_picker_list_with_offset(&mut terminal, &mut scroll_offset, selected);
+
+            // While scrolling up, keep three entries above the cursor.
+            if (3..=23).contains(&selected) {
+                assert_eq!(
+                    selected - scroll_offset,
+                    3,
+                    "incorrect cursor position while scrolling up at {selected}"
+                );
+            }
+        }
+
+        assert_eq!(scroll_offset, 0);
+    }
+
+    fn render_picker_list(item_count: usize, selected_index: usize) -> ListState {
+        let backend = TestBackend::new(40, 10);
+        let mut terminal = Terminal::new(backend).unwrap();
+
+        let mut state = ListState::default();
+        state.select(Some(selected_index));
+
+        terminal
+            .draw(|frame| {
+                let items = (0..item_count)
+                    .map(|index| ListItem::new(format!("Entry {index}")))
+                    .collect();
+
+                let list = directory_picker_list(items, Style::default());
+
+                frame.render_stateful_widget(list, frame.area(), &mut state);
+            })
+            .unwrap();
+
+        state
+    }
+
+    #[test]
+    fn keeps_three_rows_below_selection_during_scrolling() {
+        let item_count = 30;
+        let state = render_picker_list(item_count, 15);
+
+        let selected = state.selected().unwrap();
+        let visible_end = (state.offset() + 10).min(item_count);
+
+        assert_eq!(selected, 15);
+        assert_eq!(selected - state.offset(), 6);
+        assert_eq!(visible_end - selected - 1, 3);
+    }
+
+    #[test]
+    fn allows_selection_to_reach_the_first_three_rows() {
+        let first = render_picker_list(30, 0);
+        let third = render_picker_list(30, 2);
+
+        assert_eq!(first.offset(), 0);
+        assert_eq!(first.selected(), Some(0));
+
+        assert_eq!(third.offset(), 0);
+        assert_eq!(third.selected(), Some(2));
+    }
+
+    #[test]
+    fn allows_selection_to_reach_the_last_three_rows_at_end() {
+        let third_from_last = render_picker_list(30, 27);
+        let second_from_last = render_picker_list(30, 28);
+        let last = render_picker_list(30, 29);
+
+        assert_eq!(third_from_last.selected(), Some(27));
+        assert_eq!(
+            third_from_last.selected().unwrap() - third_from_last.offset(),
+            7
+        );
+
+        assert_eq!(second_from_last.selected(), Some(28));
+        assert_eq!(
+            second_from_last.selected().unwrap() - second_from_last.offset(),
+            8
+        );
+
+        assert_eq!(last.selected(), Some(29));
+        assert_eq!(last.selected().unwrap() - last.offset(), 9);
+    }
 }

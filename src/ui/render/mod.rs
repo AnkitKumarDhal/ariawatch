@@ -44,7 +44,7 @@ pub(super) struct DrawContext<'a> {
     pub(super) queue_focused: bool,
     pub(super) inspector_focused: bool,
     pub(super) inspector_file_selection: usize,
-    pub(super) directory_picker: Option<&'a DirectoryPicker>,
+    pub(super) directory_picker: Option<&'a mut DirectoryPicker>,
     pub(super) theme: &'a Theme,
 }
 

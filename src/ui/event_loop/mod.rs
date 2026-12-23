@@ -323,7 +323,7 @@ pub(super) fn run(
                             queue_focused: ui.focused_pane == DashboardPane::Queue,
                             inspector_focused: ui.focused_pane == DashboardPane::Inspector,
                             inspector_file_selection: ui.inspector_file_selection,
-                            directory_picker: ui.directory_picker.as_ref(),
+                            directory_picker: ui.directory_picker.as_mut(),
                             theme,
                         },
                     )
