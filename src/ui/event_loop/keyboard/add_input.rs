@@ -191,12 +191,13 @@ pub(super) fn handle(
                 None
             };
 
-            if is_uri && !is_magnet {
-                if let Err(error) = ui.source_preview.validate_for_submission(&value) {
-                    ui.status_message = error;
-                    ui.redraw_needed = true;
-                    return;
-                }
+            if is_uri
+                && !is_magnet
+                && let Err(error) = ui.source_preview.validate_for_submission(&value)
+            {
+                ui.status_message = error;
+                ui.redraw_needed = true;
+                return;
             }
 
             let options =

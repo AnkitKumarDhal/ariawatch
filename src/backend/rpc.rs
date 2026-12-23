@@ -103,14 +103,6 @@ impl DownloadBackend for ExternalAria2Backend {
         )
     }
 
-    fn add_torrent_file(&self, path: &Path) -> Result<String, String> {
-        aria2::add_torrent_file(
-            &self.config.rpc_url,
-            path,
-            self.config.rpc_secret.as_deref(),
-        )
-    }
-
     fn add_magnet_for_selection(&self, uri: &str) -> Result<String, String> {
         aria2::add_magnet_for_selection(
             &self.config.rpc_url,

@@ -426,8 +426,8 @@ fn draw_source_preview(frame: &mut Frame<'_>, area: Rect, preview: &SourcePrevie
     frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: true }), inner);
 }
 
-fn append_link_result_lines(
-    lines: &mut Vec<Line<'static>>,
+fn append_link_result_lines<'a>(
+    lines: &mut Vec<Line<'a>>,
     result: &LinkCheckResult,
     theme: &Theme,
 ) {
@@ -541,7 +541,7 @@ pub(super) fn draw_directory_picker_dialog(
         .iter()
         .map(|entry| {
             let name = entry.display_name(picker.is_drive_list());
-            let label = format!("{} {}", entry.icon(), name);
+            let label = format!("{}\u{2002}{}", entry.icon(), name);
             ListItem::new(label)
         })
         .collect::<Vec<_>>();

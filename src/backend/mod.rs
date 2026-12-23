@@ -47,8 +47,6 @@ pub trait DownloadBackend: Send + Sync {
         }
     }
 
-    fn add_torrent_file(&self, path: &Path) -> Result<String, String>;
-
     fn add_magnet_for_selection(&self, uri: &str) -> Result<String, String>;
     fn add_paused_torrent_file(&self, path: &Path) -> Result<String, String>;
 

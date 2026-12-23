@@ -8,7 +8,7 @@ pub use downloads::{
     Aria2DownloadResponse, build_tell_active_request, fetch_all_downloads, fetch_downloads,
 };
 pub use operations::{
-    DownloadFileInfo, add_magnet_for_selection, add_paused_torrent_file, add_torrent_file, add_uri,
+    DownloadFileInfo, add_magnet_for_selection, add_paused_torrent_file, add_uri,
     add_uri_with_options, get_download_file_info, pause_all, pause_download, remove_download,
     resume_all, resume_download, validate_download_uri,
 };

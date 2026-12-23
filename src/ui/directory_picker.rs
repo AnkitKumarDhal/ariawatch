@@ -53,16 +53,16 @@ impl PickerEntry {
 
     pub(super) fn icon(&self) -> &'static str {
         if self.is_directory() {
-            "󰉋 "
+            "󰉋"
         } else if self
             .path
             .extension()
             .and_then(|extension| extension.to_str())
             .is_some_and(|extension| extension.eq_ignore_ascii_case("torrent"))
         {
-            "󰆧 "
+            "󰆧"
         } else {
-            "󰈙 "
+            "󰈙"
         }
     }
 }

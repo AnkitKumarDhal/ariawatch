@@ -370,10 +370,9 @@ fn inspect_http_url(client: &Client, uri: &str) -> LinkCheckResult {
         .as_deref()
         .and_then(filename_from_disposition)
         .or_else(|| {
-            response.url().path_segments().and_then(|segments| {
+            response.url().path_segments().and_then(|mut segments| {
                 segments
-                    .filter(|segment| !segment.is_empty())
-                    .next_back()
+                    .rfind(|segment| !segment.is_empty())
                     .map(str::to_owned)
             })
         })

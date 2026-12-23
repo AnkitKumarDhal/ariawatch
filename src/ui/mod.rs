@@ -26,9 +26,7 @@ use ratatui::{
     style::{Modifier, Style},
 };
 use ratatui_textarea::TextArea;
-use source_preview::{
-    DirectFileInfo, LinkCheckResult, LinkPreviewEntry, SourcePreview, SourcePreviewState,
-};
+use source_preview::{LinkCheckResult, SourcePreview, SourcePreviewState};
 use std::{
     io,
     sync::{Arc, mpsc::Receiver},
@@ -183,29 +181,28 @@ impl AddDownloadForm {
         let hidden = Style::default();
         let visible = Style::default().add_modifier(Modifier::REVERSED);
 
-        self.source
-            .set_cursor_line_style(if self.active_field == 0 {
-                visible
-            } else {
-                hidden
-            });
+        self.source.set_cursor_style(if self.active_field == 0 {
+            visible
+        } else {
+            hidden
+        });
 
         self.destination
-            .set_cursor_line_style(if self.active_field == 1 {
+            .set_cursor_style(if self.active_field == 1 {
                 visible
             } else {
                 hidden
             });
 
         self.max_download_limit
-            .set_cursor_line_style(if self.active_field == 2 {
+            .set_cursor_style(if self.active_field == 2 {
                 visible
             } else {
                 hidden
             });
 
         self.max_connections_per_server
-            .set_cursor_line_style(if self.active_field == 3 {
+            .set_cursor_style(if self.active_field == 3 {
                 visible
             } else {
                 hidden

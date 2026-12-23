@@ -1,9 +1,5 @@
-use crate::{
-    aria2::DownloadOptions, backend::DownloadBackend, link_file::parse_link_file, logging,
-};
+use crate::{aria2::DownloadOptions, backend::DownloadBackend, logging};
 use std::{
-    fs,
-    path::{Path, PathBuf},
     sync::{
         Arc,
         mpsc::{self, Receiver, Sender, TryRecvError},
@@ -12,10 +8,6 @@ use std::{
 };
 
 enum LinkFileWorkerCommand {
-    ImportFile {
-        path: PathBuf,
-        options: DownloadOptions,
-    },
     ImportLinks {
         links: Vec<String>,
         options: DownloadOptions,
@@ -53,16 +45,6 @@ impl LinkFileWorker {
             .spawn(move || {
                 while let Ok(command) = command_receiver.recv() {
                     let event = match command {
-                        LinkFileWorkerCommand::ImportFile { path, options } => {
-                            match import_link_file(backend.as_ref(), &path, &options) {
-                                Ok(report) => LinkFileWorkerEvent::Imported {
-                                    total: report.total,
-                                    added: report.added,
-                                    failed: report.failed,
-                                },
-                                Err(error) => LinkFileWorkerEvent::Failed(error),
-                            }
-                        }
                         LinkFileWorkerCommand::ImportLinks { links, options } => {
                             let report = submit_links(&links, |uri| {
                                 backend.add_uri_with_options(uri, &options)
@@ -99,34 +81,9 @@ impl LinkFileWorker {
             .map_err(|_| String::from("Link-file worker is unavailable"))
     }
 
-    // Queues a link-file import without blocking the TUI
-    pub(super) fn import_file(
-        &self,
-        path: PathBuf,
-        options: DownloadOptions,
-    ) -> Result<(), String> {
-        self.commands
-            .send(LinkFileWorkerCommand::ImportFile { path, options })
-            .map_err(|_| String::from("Link-file worker is unavailable"))
-    }
-
     pub(super) fn try_recv(&self) -> Result<LinkFileWorkerEvent, TryRecvError> {
         self.events.try_recv()
     }
-}
-
-// Reads and validates the file before submitting any downloads
-fn import_link_file(
-    backend: &dyn DownloadBackend,
-    path: &Path,
-    options: &DownloadOptions,
-) -> Result<BatchImportReport, String> {
-    let contents = fs::read_to_string(path)
-        .map_err(|error| format!("COuld not read link file {}: {error}", path.display()))?;
-    let links = parse_link_file(&contents)?;
-    Ok(submit_links(&links, |uri| {
-        backend.add_uri_with_options(uri, options)
-    }))
 }
 
 // submits links independently, continuing when an individual submission fails

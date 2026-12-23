@@ -113,28 +113,6 @@ pub(super) fn build_add_paused_torrent_request(
     )
 }
 
-// does the same thing as above, but for .torrent files
-pub fn build_add_torrent_request(
-    contents: &[u8],
-    rpc_secret: Option<&str>,
-) -> Result<String, String> {
-    if contents.is_empty() {
-        return Err(String::from("Torrent file is empty"));
-    }
-
-    if contents.len() as u64 > MAX_TORRENT_BYTES {
-        return Err(String::from("Torrent file exceeds the 1.4MB upload limit"));
-    }
-
-    let encoded = BASE64.encode(contents);
-
-    build_rpc_request(
-        "aria2.addTorrent",
-        vec![serde_json::json!(encoded)],
-        rpc_secret,
-    )
-}
-
 // checks the emptyness and type of the returned rpc result and then converst the answer (which is a
 // GID) into a string that contains the GID
 fn expect_gid(result: serde_json::Value, method: &str) -> Result<String, String> {
@@ -215,45 +193,6 @@ pub fn add_paused_torrent_file(
         .map_err(|error| format!("Could not read torrent file {}: {error}", path.display()))?;
 
     let request = build_add_paused_torrent_request(&contents, rpc_secret)?;
-    let body = send_rpc_request(endpoint, &request)?;
-    let response = parse_rpc_response(&body)?;
-    let result = response.into_result("ariawatch-1")?;
-
-    expect_gid(result, "aria2.addTorrent")
-}
-
-// does the same as above but with .torrent files
-pub fn add_torrent_file(
-    endpoint: &str,
-    path: &Path,
-    rpc_secret: Option<&str>,
-) -> Result<String, String> {
-    let is_torrent = path
-        .extension()
-        .and_then(|extension| extension.to_str())
-        .is_some_and(|extension| extension.eq_ignore_ascii_case("torrent"));
-
-    if !is_torrent {
-        return Err(String::from("Select a local .torrent file"));
-    }
-
-    let metadata = fs::metadata(path)
-        .map_err(|error| format!("Could not inspect torrent file {}: {error}", path.display()))?;
-
-    if !metadata.is_file() {
-        return Err(String::from("Torrent path is not a regular file"));
-    }
-
-    if metadata.len() == 0 || metadata.len() > MAX_TORRENT_BYTES {
-        return Err(String::from(
-            "Torrent file must be non-empty and no larger than 1.4MB",
-        ));
-    }
-
-    let contents = fs::read(path)
-        .map_err(|error| format!("Could not read torrent file {}: {error}", path.display()))?;
-
-    let request = build_add_torrent_request(&contents, rpc_secret)?;
     let body = send_rpc_request(endpoint, &request)?;
     let response = parse_rpc_response(&body)?;
     let result = response.into_result("ariawatch-1")?;
@@ -498,8 +437,8 @@ pub fn get_download_file_info(
 #[cfg(test)]
 mod control_tests {
     use super::{
-        build_add_torrent_request, build_add_uri_request, is_missing_download_result_error,
-        parse_download_file_paths, validate_gid,
+        build_add_uri_request, is_missing_download_result_error, parse_download_file_paths,
+        validate_gid,
     };
     use crate::aria2::{
         DownloadOptions,
@@ -521,21 +460,6 @@ mod control_tests {
             value["params"][1][0],
             "magnet:?xt=urn:btih:0123456789abcdef"
         );
-    }
-
-    #[test]
-    fn builds_base64_torrent_request() {
-        let contents = b"fake torrent contents";
-
-        let request = build_add_torrent_request(contents, Some("test-secret")).unwrap();
-
-        let value: serde_json::Value = serde_json::from_str(&request).unwrap();
-
-        assert_eq!(value["method"], "aria2.addTorrent");
-        assert_eq!(value["params"][0], "token:test-secret");
-
-        let encoded = value["params"][1].as_str().unwrap();
-        assert_eq!(BASE64.decode(encoded).unwrap(), contents);
     }
 
     #[test]
@@ -633,6 +557,9 @@ mod control_tests {
 
         let value: serde_json::Value = serde_json::from_str(&request).unwrap();
 
+        let encoded = value["params"][0].as_str().unwrap();
+
+        assert_eq!(BASE64.decode(encoded).unwrap(), b"fake torrent contents");
         assert_eq!(value["method"], "aria2.addTorrent");
         assert_eq!(value["params"][1], serde_json::json!([]));
         assert_eq!(value["params"][2]["pause-metadata"], "true");
