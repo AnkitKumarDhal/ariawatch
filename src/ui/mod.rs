@@ -103,7 +103,7 @@ impl AddDownloadForm {
         form
     }
 
-    pub(super) fn save_location(&self, preview: &SourcePreview) -> String {
+    fn save_location(&self, preview: &SourcePreview) -> String {
         let directory = self.effective_directory(preview);
 
         if !self.preview_matches_source(preview) {
@@ -305,7 +305,7 @@ impl AddDownloadForm {
         !source.is_empty() && preview.source == source
     }
 
-    pub(super) fn effective_directory(&self, preview: &SourcePreview) -> String {
+    fn effective_directory(&self, preview: &SourcePreview) -> String {
         let base_directory = if self.destination().trim().is_empty() {
             self.defaults.directory.as_str()
         } else {
@@ -823,15 +823,12 @@ mod add_download_form_tests {
         let defaults = DownloadDefaults::default();
         let mut form = AddDownloadForm::new(defaults);
 
-        form.mark_output_filename_edited();
-        form.set_suggested_filename(Some("detected.zip"));
         form.output_filename.insert_str("custom.zip");
         form.mark_output_filename_edited();
+
         form.set_suggested_filename(Some("detected.zip"));
 
         assert_eq!(form.output_filename(), "custom.zip");
-
-        assert!(form.output_filename().is_empty());
     }
 
     #[test]
