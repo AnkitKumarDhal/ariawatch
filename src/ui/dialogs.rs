@@ -535,7 +535,7 @@ pub(super) fn draw_directory_picker_dialog(
         .constraints([
             Constraint::Length(1),
             Constraint::Min(0),
-            Constraint::Length(1),
+            Constraint::Length(2),
         ])
         .split(inner);
 
@@ -582,7 +582,13 @@ pub(super) fn draw_directory_picker_dialog(
         frame.render_stateful_widget(list, sections[1], &mut list_state);
     }
 
-    let footer = match picker.mode() {
+    let hidden_status = if picker.showing_hidden() {
+        "shown"
+    } else {
+        "hidden"
+    };
+
+    let instructions = match picker.mode() {
         PickerMode::Source => {
             "↑/↓: select    Enter: open folder / choose file    Backspace: parent    Esc: cancel"
         }
@@ -590,6 +596,8 @@ pub(super) fn draw_directory_picker_dialog(
             "↑/↓: select    Enter: open folder    Tab: use this folder    Backspace: parent    Esc: cancel"
         }
     };
+
+    let footer = format!("{instructions}\n.: toggle hidden entries ({hidden_status})");
 
     frame.render_widget(
         Paragraph::new(footer)

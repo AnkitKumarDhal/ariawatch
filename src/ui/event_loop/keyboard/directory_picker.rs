@@ -88,6 +88,22 @@ pub(super) fn handle(key: KeyEvent, ui: &mut LoopState) {
             }
         }
 
+        KeyCode::Char('.') => {
+            if let Some(picker) = ui.directory_picker.as_mut() {
+                match picker.toggle_hidden() {
+                    Ok(true) => {
+                        ui.status_message = String::from("Hidden entries shown");
+                    }
+                    Ok(false) => {
+                        ui.status_message = String::from("Hidden entries hidden");
+                    }
+                    Err(error) => {
+                        ui.status_message = error;
+                    }
+                }
+            }
+        }
+
         KeyCode::Esc => {
             ui.directory_picker = None;
         }

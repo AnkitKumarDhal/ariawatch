@@ -73,6 +73,7 @@ pub(super) struct DirectoryPicker {
     entries: Vec<PickerEntry>,
     selected: usize,
     parent_selections: Vec<PathBuf>,
+    show_hidden: bool,
 }
 
 impl DirectoryPicker {
@@ -87,6 +88,8 @@ impl DirectoryPicker {
                     current_directory: None,
                     entries,
                     selected: 0,
+                    parent_selections: Vec::new(),
+                    show_hidden: false,
                 });
             }
         }
@@ -101,7 +104,7 @@ impl DirectoryPicker {
     }
 
     fn from_directory(path: PathBuf, mode: PickerMode) -> Result<Self, String> {
-        let entries = read_entries(&path, mode)?;
+        let entries = read_entries(&path, mode, false)?;
 
         Ok(Self {
             mode,
@@ -109,6 +112,7 @@ impl DirectoryPicker {
             entries,
             selected: 0,
             parent_selections: Vec::new(),
+            show_hidden: false,
         })
     }
 
@@ -132,6 +136,10 @@ impl DirectoryPicker {
         self.current_directory.is_none()
     }
 
+    pub(super) fn showing_hidden(&self) -> bool {
+        self.show_hidden
+    }
+
     pub(super) fn move_previous(&mut self) {
         if self.entries.is_empty() {
             return;
@@ -148,6 +156,36 @@ impl DirectoryPicker {
         if !self.entries.is_empty() {
             self.selected = (self.selected + 1) % self.entries.len();
         }
+    }
+
+    pub(super) fn toggle_hidden(&mut self) -> Result<bool, String> {
+        let show_hidden = !self.show_hidden;
+
+        let selected_path = self
+            .entries
+            .get(self.selected)
+            .map(|entry| entry.path.clone());
+
+        let entries = match &self.current_directory {
+            Some(directory) => read_entries(directory, self.mode, show_hidden)?,
+            None => self.entries.clone(),
+        };
+
+        self.entries = entries;
+        self.show_hidden = show_hidden;
+
+        if let Some(selected_path) = selected_path
+            && let Some(index) = self
+                .entries
+                .iter()
+                .position(|entry| entry.path == selected_path)
+        {
+            self.selected = index;
+        } else {
+            self.selected = self.selected.min(self.entries.len().saturating_sub(1));
+        }
+
+        Ok(self.show_hidden)
     }
 
     // Opens a directory, or returns a selected file in Source mode.
@@ -221,7 +259,7 @@ impl DirectoryPicker {
     }
 
     fn load_directory(&mut self, path: PathBuf) -> Result<(), String> {
-        let entries = read_entries(&path, self.mode)?;
+        let entries = read_entries(&path, self.mode, self.show_hidden)?;
 
         self.current_directory = Some(path);
         self.entries = entries;
@@ -231,7 +269,11 @@ impl DirectoryPicker {
     }
 }
 
-fn read_entries(path: &Path, mode: PickerMode) -> Result<Vec<PickerEntry>, String> {
+fn read_entries(
+    path: &Path,
+    mode: PickerMode,
+    show_hidden: bool,
+) -> Result<Vec<PickerEntry>, String> {
     let entries = fs::read_dir(path)
         .map_err(|error| format!("Could not read directory {}: {error}", path.display()))?;
 
@@ -242,6 +284,10 @@ fn read_entries(path: &Path, mode: PickerMode) -> Result<Vec<PickerEntry>, Strin
         let Ok(metadata) = fs::metadata(&path) else {
             continue;
         };
+
+        if !show_hidden && is_hidden_entry(&entry, &metadata) {
+            continue;
+        }
 
         if metadata.is_dir() {
             result.push(PickerEntry::directory(path));
@@ -265,6 +311,25 @@ fn read_entries(path: &Path, mode: PickerMode) -> Result<Vec<PickerEntry>, Strin
     });
 
     Ok(result)
+}
+
+fn is_hidden_entry(entry: &fs::DirEntry, metadata: &fs::Metadata) -> bool {
+    let dot_prefixed = entry.file_name().to_string_lossy().starts_with('.');
+
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+
+        const FILE_ATTRIBUTE_HIDDEN: u32 = 0x2;
+
+        dot_prefixed || metadata.file_attributes() & FILE_ATTRIBUTE_HIDDEN != 0
+    }
+
+    #[cfg(not(windows))]
+    {
+        let _ = metadata;
+        dot_prefixed
+    }
 }
 
 fn is_supported_source_file(path: &Path) -> bool {
@@ -551,6 +616,137 @@ mod tests {
             picker.entries()[picker.selected_index()].display_name(false),
             "Alpha"
         );
+
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn hides_dot_prefixed_entries_by_default() {
+        let root = test_root();
+
+        fs::create_dir_all(root.join(".hidden-folder")).unwrap();
+        fs::create_dir_all(root.join("visible-folder")).unwrap();
+
+        fs::write(root.join(".secret.torrent"), "hidden").unwrap();
+        fs::write(root.join("visible.torrent"), "visible").unwrap();
+
+        let source = DirectoryPicker::from_directory(root.clone(), PickerMode::Source).unwrap();
+
+        assert_eq!(source.entries().len(), 2);
+        assert!(
+            source
+                .entries()
+                .iter()
+                .all(|entry| { !entry.display_name(false).starts_with('.') })
+        );
+
+        let destination =
+            DirectoryPicker::from_directory(root.clone(), PickerMode::Destination).unwrap();
+
+        assert_eq!(destination.entries().len(), 1);
+        assert_eq!(
+            destination.entries()[0].display_name(false),
+            "visible-folder"
+        );
+
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn toggles_hidden_entries_without_losing_selection() {
+        let root = test_root();
+
+        fs::create_dir_all(root.join(".hidden-folder")).unwrap();
+        fs::create_dir_all(root.join("Alpha")).unwrap();
+        fs::create_dir_all(root.join("Beta")).unwrap();
+
+        let mut picker = DirectoryPicker::from_directory(root.clone(), PickerMode::Source).unwrap();
+
+        assert_eq!(picker.entries().len(), 2);
+        assert!(!picker.showing_hidden());
+
+        // Select Beta.
+        picker.move_next();
+
+        assert_eq!(
+            picker.entries()[picker.selected_index()].display_name(false),
+            "Beta"
+        );
+
+        // Reveal hidden entries. Beta should remain selected despite its index changing.
+        assert!(picker.toggle_hidden().unwrap());
+        assert_eq!(picker.entries().len(), 3);
+
+        assert_eq!(
+            picker.entries()[picker.selected_index()].display_name(false),
+            "Beta"
+        );
+
+        // Hide them again. The selection should still be Beta.
+        assert!(!picker.toggle_hidden().unwrap());
+        assert_eq!(picker.entries().len(), 2);
+
+        assert_eq!(
+            picker.entries()[picker.selected_index()].display_name(false),
+            "Beta"
+        );
+
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn selected_symlinked_torrent_source_can_be_parsed_and_previewed() {
+        use std::os::unix::fs::symlink;
+
+        use crate::ui::{
+            input::{SourceKind, parse_source_input},
+            source_preview::{SourcePreview, SourcePreviewState},
+        };
+
+        let root = test_root();
+
+        fs::create_dir_all(&root).unwrap();
+
+        // The real file does not have a .torrent extension.
+        let actual_file = root.join("actual-payload.data");
+        let linked_file = root.join("selected-source.torrent");
+
+        fs::write(&actual_file, b"torrent test contents").unwrap();
+        symlink(&actual_file, &linked_file).unwrap();
+
+        let mut picker = DirectoryPicker::from_directory(root.clone(), PickerMode::Source).unwrap();
+
+        // Find and select the symlink.
+        let linked_index = picker
+            .entries()
+            .iter()
+            .position(|entry| entry.display_name(false) == "selected-source.torrent")
+            .unwrap();
+
+        for _ in 0..linked_index {
+            picker.move_next();
+        }
+
+        let selected_path = picker.open_selected().unwrap().unwrap();
+
+        assert_eq!(selected_path, linked_file);
+
+        // Feed the path returned by the picker into the shared parser.
+        let source = selected_path.to_str().unwrap();
+        let parsed = parse_source_input(source).unwrap();
+
+        assert_eq!(parsed.kind, SourceKind::TorrentFile);
+
+        // The preview inspector must follow the symlink and inspect its target.
+        let preview = SourcePreview::inspect(&parsed.value);
+
+        assert!(matches!(
+            preview.state,
+            SourcePreviewState::TorrentFile { .. }
+        ));
+
+        assert_eq!(preview.source, parsed.value);
 
         fs::remove_dir_all(root).unwrap();
     }
