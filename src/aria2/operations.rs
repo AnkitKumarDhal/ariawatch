@@ -44,7 +44,7 @@ pub fn get_download_defaults(
     endpoint: &str,
     rpc_secret: Option<&str>,
 ) -> Result<DownloadDefaults, String> {
-    let result = call_rpc_method(endpoint, "aria2.getGlobalOptions", Vec::new(), rpc_secret)?;
+    let result = call_rpc_method(endpoint, "aria2.getGlobalOption", Vec::new(), rpc_secret)?;
     DownloadDefaults::from_global_options(&result)
 }
 
