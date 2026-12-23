@@ -76,20 +76,32 @@ pub(super) struct DirectoryPicker {
 
 impl DirectoryPicker {
     pub(super) fn open_default(mode: PickerMode) -> Result<Self, String> {
-        let start = dirs::download_dir()
-            .filter(|path| path.is_dir())
-            .or_else(|| dirs::home_dir().filter(|path| path.is_dir()))
-            .or({
-                #[cfg(unix)]
-                {
-                    Path::new("/home").is_dir().then(|| PathBuf::from("/home"))
-                }
+        // windows starts with a list of available drive roots
+        #[cfg(windows)]
+        {
+            let entries = available_drive_roots();
+            if !entries.is_empty() {
+                return Ok(Self {
+                    mode,
+                    current_directory: None,
+                    entries,
+                    selected: 0,
+                });
+            }
+        }
 
-                #[cfg(windows)]
-                {
-                    None
-                }
-            })
+        // linux starts at /home when available
+        #[cfg(unix)]
+        {
+            let home_root = PathBuf::from("/home");
+            if home_root.is_dir() {
+                return Self::from_directory(home_root, mode);
+            }
+        }
+
+        // fallback for systems without the preferred starting locations
+        let start = dirs::home_dir()
+            .filter(|path| path.is_dir())
             .or_else(|| std::env::current_dir().ok())
             .ok_or_else(|| String::from("Could not determine a starting directory"))?;
 
@@ -212,14 +224,14 @@ fn read_entries(path: &Path, mode: PickerMode) -> Result<Vec<PickerEntry>, Strin
 
     for entry in entries.flatten() {
         let path = entry.path();
-        let Ok(file_type) = entry.file_type() else {
+        let Ok(metadata) = fs::metadata(&path) else {
             continue;
         };
 
-        if file_type.is_dir() {
+        if metadata.is_dir() {
             result.push(PickerEntry::directory(path));
         } else if mode == PickerMode::Source
-            && file_type.is_file()
+            && metadata.is_file()
             && is_supported_source_file(&path)
         {
             result.push(PickerEntry::file(path));
@@ -366,6 +378,104 @@ mod tests {
 
         picker.move_next();
         assert_eq!(picker.selected_index(), 0);
+
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn starts_at_home_root_when_available() {
+        let picker = DirectoryPicker::open_default(PickerMode::Source).unwrap();
+
+        if PathBuf::from("/home").is_dir() {
+            assert_eq!(
+                picker.current_directory(),
+                Some(std::path::Path::new("/home"))
+            );
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn starts_at_drive_list_on_windows() {
+        let picker = DirectoryPicker::open_default(PickerMode::Source).unwrap();
+
+        assert!(picker.is_drive_list());
+        assert!(!picker.entries().is_empty());
+
+        assert!(picker.entries().iter().all(|entry| entry.is_directory()));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn follows_symlinks_for_directories_and_supported_source_files() {
+        use std::os::unix::fs::symlink;
+
+        let root = test_root();
+
+        let real_directory = root.join("real-folder");
+        let real_source = root.join("real-source.torrent");
+
+        let linked_directory = root.join("linked-folder");
+        let linked_source = root.join("linked.torrent");
+
+        fs::create_dir_all(&real_directory).unwrap();
+        fs::write(&real_source, "torrent contents").unwrap();
+
+        symlink(&real_directory, &linked_directory).unwrap();
+        symlink(&real_source, &linked_source).unwrap();
+
+        // Broken symlinks should not crash or appear as valid entries.
+        symlink(root.join("missing-target"), root.join("broken.torrent")).unwrap();
+
+        let source_picker =
+            DirectoryPicker::from_directory(root.clone(), PickerMode::Source).unwrap();
+
+        assert_eq!(source_picker.entries().len(), 4);
+
+        assert!(
+            source_picker.entries().iter().any(|entry| {
+                entry.is_directory() && entry.display_name(false) == "linked-folder"
+            })
+        );
+
+        assert!(source_picker.entries().iter().any(|entry| {
+            !entry.is_directory() && entry.display_name(false) == "linked.torrent"
+        }));
+
+        // The destination picker should include symlinked directories
+        // while still hiding files.
+        let destination_picker =
+            DirectoryPicker::from_directory(root.clone(), PickerMode::Destination).unwrap();
+
+        assert_eq!(destination_picker.entries().len(), 2);
+
+        assert!(
+            destination_picker
+                .entries()
+                .iter()
+                .all(|entry| entry.is_directory())
+        );
+
+        // Confirm that entering a symlinked directory actually works.
+        let mut navigable_picker = source_picker;
+
+        let linked_index = navigable_picker
+            .entries()
+            .iter()
+            .position(|entry| entry.display_name(false) == "linked-folder")
+            .unwrap();
+
+        for _ in 0..linked_index {
+            navigable_picker.move_next();
+        }
+
+        navigable_picker.open_selected().unwrap();
+
+        assert_eq!(
+            navigable_picker.current_directory(),
+            Some(linked_directory.as_path())
+        );
 
         fs::remove_dir_all(root).unwrap();
     }
