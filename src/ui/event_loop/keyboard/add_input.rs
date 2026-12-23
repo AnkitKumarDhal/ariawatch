@@ -140,7 +140,7 @@ pub(super) fn handle(
             };
 
             let value = normalize_input(form.source()).to_owned();
-            let directory = form.destination().to_owned();
+            let directory = form.effective_directory(&ui.source_preview);
             let speed_limit = form.max_download_limit().to_owned();
             let max_connections = form.max_connections_per_server().to_owned();
             let output_filename = form.output_filename().to_owned();
@@ -295,12 +295,20 @@ pub(super) fn handle(
             let previous_source = ui.add_input.as_ref().map(|form| form.source().to_owned());
 
             if let Some(form) = ui.add_input.as_mut() {
+                if form.focused_field() == 4 {
+                    form.mark_output_filename_edited();
+                }
+
                 form.active_input_mut().input(key);
             }
 
             let current_source = ui.add_input.as_ref().map(|form| form.source().to_owned());
 
             if previous_source != current_source {
+                if let Some(form) = ui.add_input.as_mut() {
+                    form.set_suggested_filename(None);
+                }
+
                 ui.source_preview_dirty = true;
             }
 

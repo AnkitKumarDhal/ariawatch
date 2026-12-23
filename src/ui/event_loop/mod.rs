@@ -78,6 +78,9 @@ pub(super) fn run(
     theme: &Theme,
 ) -> Result<ExitChoice, String> {
     let mut ui = LoopState::new();
+    ui.download_defaults = backend
+        .get_download_defaults()
+        .map_err(|error| format!("Could not retrieve aria2's default download options: {error}"))?;
 
     let (terminal_width, _) = crossterm::terminal::size()
         .map_err(|error| format!("Could not read terminal size: {error}"))?;
@@ -123,6 +126,11 @@ pub(super) fn run(
                     generation,
                     preview,
                 } if generation == ui.source_preview_generation => {
+                    if let Some(form) = ui.add_input.as_mut() {
+                        let filename = preview.suggested_filename();
+                        form.set_suggested_filename(filename.as_deref());
+                    }
+
                     ui.source_preview = preview;
                     ui.redraw_needed = true;
                 }
@@ -355,12 +363,18 @@ pub(super) fn run(
                     if ui.directory_picker.is_none()
                         && let Some(form) = ui.add_input.as_mut()
                     {
-                        let source_focused = form.focused_field() == 0;
+                        let focused_field = form.focused_field();
+                        let source_focused = focused_field == 0;
+
+                        if focused_field == 4 {
+                            form.mark_output_filename_edited();
+                        }
 
                         form.active_input_mut()
                             .insert_str(normalize_pasted_text(&text));
 
                         if source_focused {
+                            form.set_suggested_filename(None);
                             ui.source_preview_dirty = true;
                         }
 

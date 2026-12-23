@@ -229,7 +229,7 @@ pub(super) fn handle(
         }
 
         KeyCode::Char('a') => {
-            ui.add_input = Some(AddDownloadForm::default());
+            ui.add_input = Some(AddDownloadForm::new(ui.download_defaults.clone()));
             ui.source_preview = SourcePreview::empty();
             ui.source_preview_dirty = false;
             ui.redraw_needed = true;

@@ -60,6 +60,10 @@ impl DownloadBackend for ExternalAria2Backend {
             .to_owned())
     }
 
+    fn get_download_defaults(&self) -> Result<aria2::DownloadDefaults, String> {
+        aria2::get_download_defaults(&self.config.rpc_url, self.config.rpc_secret.as_deref())
+    }
+
     fn fetch_snapshot(&self) -> Result<DownloadSnapshot, String> {
         let (active_count, waiting_count, stopped_count, responses) =
             aria2::fetch_all_downloads(&self.config.rpc_url, self.config.rpc_secret.as_deref())?;

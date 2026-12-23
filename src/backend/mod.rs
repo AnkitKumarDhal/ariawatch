@@ -26,6 +26,7 @@ pub struct FileDeleteReport {
 
 pub trait DownloadBackend: Send + Sync {
     fn get_version(&self) -> Result<String, String>;
+    fn get_download_defaults(&self) -> Result<aria2::DownloadDefaults, String>;
     fn fetch_snapshot(&self) -> Result<DownloadSnapshot, String>;
     fn start_monitor(
         &self,

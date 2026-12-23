@@ -2,6 +2,7 @@ use ratatui_textarea::TextArea;
 
 use crate::{
     app_state::AppState,
+    aria2::DownloadDefaults,
     history::HistoryEntry,
     ui::{
         AddDownloadForm, DirectoryPicker, PendingRemoval, SourcePreview, TorrentPreparation,
@@ -37,6 +38,7 @@ pub(super) struct LoopState {
     pub(super) filter_sidebar_visible: bool,
     pub(super) inspector_file_selection: usize,
     pub(super) directory_picker: Option<DirectoryPicker>,
+    pub(super) download_defaults: DownloadDefaults,
     inspector_file_gid: Option<String>,
 }
 
@@ -64,6 +66,7 @@ impl LoopState {
             inspector_file_selection: 0,
             inspector_file_gid: None,
             directory_picker: None,
+            download_defaults: DownloadDefaults::default(),
         }
     }
 

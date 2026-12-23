@@ -249,6 +249,45 @@ impl SourcePreview {
             SourcePreviewState::Magnet | SourcePreviewState::TorrentFile { .. } => Ok(None),
         }
     }
+
+    pub(super) fn suggested_filename(&self) -> Option<String> {
+        let filename = match &self.state {
+            SourcePreviewState::Direct(LinkCheckResult::DirectFile(info)) => {
+                Some(info.filename.as_str())
+            }
+
+            SourcePreviewState::LinkFile { entries } if entries.len() == 1 => {
+                match &entries[0].result {
+                    LinkCheckResult::DirectFile(info) => Some(info.filename.as_str()),
+                    _ => None,
+                }
+            }
+
+            _ => None,
+        }?;
+
+        if filename.is_empty() || filename == "Unknown filename" {
+            return None;
+        }
+
+        // Content-Disposition filenames may contain path components.
+        // Retain only the filename itself.
+        let filename = filename.rsplit(['/', '\\']).next()?.trim();
+
+        if filename.is_empty()
+            || filename.chars().any(|character| {
+                character.is_control()
+                    || matches!(
+                        character,
+                        '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*'
+                    )
+            })
+        {
+            return None;
+        }
+
+        Some(filename.to_owned())
+    }
 }
 
 fn build_client() -> Result<Client, String> {

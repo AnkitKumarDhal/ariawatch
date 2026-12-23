@@ -150,9 +150,58 @@ impl DownloadOptions {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DownloadDefaults {
+    pub directory: String,
+    pub max_download_limit: String,
+    pub max_connections_per_server: String,
+}
+
+impl Default for DownloadDefaults {
+    fn default() -> Self {
+        Self {
+            // A temporary fallback for LoopState tests.
+            // The running application replaces this with aria2's real values.
+            directory: String::from("Downloads"),
+            max_download_limit: String::from("0"),
+            max_connections_per_server: String::from("1"),
+        }
+    }
+}
+
+impl DownloadDefaults {
+    pub(crate) fn from_global_options(value: &Value) -> Result<Self, String> {
+        let options = value
+            .as_object()
+            .ok_or_else(|| String::from("aria2.getGlobalOption returned an invalid object"))?;
+
+        let directory = options
+            .get("dir")
+            .and_then(Value::as_str)
+            .filter(|value| !value.trim().is_empty())
+            .ok_or_else(|| String::from("aria2 did not report its global download directory"))?;
+
+        let max_download_limit = options
+            .get("max-download-limit")
+            .and_then(Value::as_str)
+            .unwrap_or("0");
+
+        let max_connections_per_server = options
+            .get("max-connection-per-server")
+            .and_then(Value::as_str)
+            .unwrap_or("1");
+
+        Ok(Self {
+            directory: directory.to_owned(),
+            max_download_limit: max_download_limit.to_owned(),
+            max_connections_per_server: max_connections_per_server.to_owned(),
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::DownloadOptions;
+    use crate::aria2::options::{DownloadDefaults, DownloadOptions};
 
     #[test]
     fn accepts_destination_and_speed_limit() {
@@ -239,5 +288,30 @@ mod tests {
         let rpc = options.as_torrent_rpc_options();
 
         assert!(!rpc.contains_key("out"));
+    }
+
+    #[test]
+    fn parses_actual_aria2_global_download_defaults() {
+        let value = serde_json::json!({
+            "dir": "/mnt/storage/Downloads",
+            "max-download-limit": "0",
+            "max-connection-per-server": "1"
+        });
+
+        let defaults = DownloadDefaults::from_global_options(&value).unwrap();
+
+        assert_eq!(defaults.directory, "/mnt/storage/Downloads");
+        assert_eq!(defaults.max_download_limit, "0");
+        assert_eq!(defaults.max_connections_per_server, "1");
+    }
+
+    #[test]
+    fn rejects_global_options_without_a_download_directory() {
+        let value = serde_json::json!({
+            "max-download-limit": "0",
+            "max-connection-per-server": "1"
+        });
+
+        assert!(DownloadDefaults::from_global_options(&value).is_err());
     }
 }

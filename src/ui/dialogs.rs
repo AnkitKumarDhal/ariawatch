@@ -178,7 +178,7 @@ pub(super) fn draw_add_dialog(
     theme: &Theme,
 ) {
     // A fixed maximum width prevents the form from becoming enormous on ultrawide terminals.
-    let area = centered_rect_fixed_width(112, 19, frame.area());
+    let area = centered_rect_fixed_width(112, 21, frame.area());
     frame.render_widget(Clear, area);
 
     let block = Block::default()
@@ -197,7 +197,8 @@ pub(super) fn draw_add_dialog(
             Constraint::Length(1),
             Constraint::Length(3),
             Constraint::Length(1),
-            Constraint::Min(9),
+            Constraint::Min(11),
+            Constraint::Length(2),
             Constraint::Length(1),
         ])
         .split(inner);
@@ -287,11 +288,25 @@ pub(super) fn draw_add_dialog(
 
     draw_source_preview(frame, columns[2], preview, theme);
 
+    let save_location = form.save_location(preview);
+
+    frame.render_widget(
+        Paragraph::new(vec![Line::from(vec![
+            Span::styled(
+                "The file(s) will be saved in: ",
+                Style::default().fg(theme.muted),
+            ),
+            Span::styled(save_location, Style::default().fg(theme.accent)),
+        ])])
+        .wrap(Wrap { trim: true }),
+        sections[4],
+    );
+
     frame.render_widget(
         Paragraph::new("Tab / Shift+Tab: navigate    Enter: add    Esc: cancel")
             .alignment(Alignment::Center)
             .style(Style::default().fg(theme.muted)),
-        sections[4],
+        sections[5],
     );
 }
 

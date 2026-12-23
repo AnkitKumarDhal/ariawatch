@@ -1,5 +1,8 @@
 use super::rpc::{build_rpc_request, call_rpc_method, parse_rpc_response, send_rpc_request};
-use crate::{aria2::DownloadOptions, domain::status::Status};
+use crate::{
+    aria2::{DownloadOptions, options::DownloadDefaults},
+    domain::status::Status,
+};
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use std::{
     fs,
@@ -35,6 +38,14 @@ pub fn validate_download_uri(uri: &str) -> Result<(), String> {
     }
 
     Ok(())
+}
+
+pub fn get_download_defaults(
+    endpoint: &str,
+    rpc_secret: Option<&str>,
+) -> Result<DownloadDefaults, String> {
+    let result = call_rpc_method(endpoint, "aria2.getGlobalOptions", Vec::new(), rpc_secret)?;
+    DownloadDefaults::from_global_options(&result)
 }
 
 // does the request for adding a download link (even supports magnets)

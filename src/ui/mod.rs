@@ -8,7 +8,7 @@ mod source_preview;
 mod theme;
 use crate::{
     app_state::AppState,
-    aria2::{DownloadOptions, TorrentFile},
+    aria2::{DownloadDefaults, DownloadOptions, TorrentFile},
     backend::DownloadBackend,
     config::ThemeConfig,
     domain::status::Status,
@@ -29,6 +29,7 @@ use ratatui_textarea::TextArea;
 use source_preview::{LinkCheckResult, SourcePreview, SourcePreviewState};
 use std::{
     io,
+    path::Path,
     sync::{Arc, mpsc::Receiver},
     time::{Duration, Instant},
 };
@@ -62,21 +63,30 @@ pub(super) struct AddDownloadForm {
     max_connections_per_server: TextArea<'static>,
     output_filename: TextArea<'static>,
     active_field: usize,
+    defaults: DownloadDefaults,
+    output_filename_manually_edited: bool,
 }
 
 impl Default for AddDownloadForm {
     fn default() -> Self {
+        Self::new(DownloadDefaults::default())
+    }
+}
+
+impl AddDownloadForm {
+    pub(super) fn new(defaults: DownloadDefaults) -> Self {
         let mut source = TextArea::default();
-        let mut destination = TextArea::default();
-        let mut max_download_limit = TextArea::default();
-        let mut max_connections_per_server = TextArea::default();
+        let mut destination = TextArea::new(vec![defaults.directory.clone()]);
+        let mut max_download_limit = TextArea::new(vec![defaults.max_download_limit.clone()]);
+        let mut max_connections_per_server =
+            TextArea::new(vec![defaults.max_connections_per_server.clone()]);
         let mut output_filename = TextArea::default();
 
-        source.set_cursor_line_style(ratatui::style::Style::default());
-        destination.set_cursor_line_style(ratatui::style::Style::default());
-        max_download_limit.set_cursor_line_style(ratatui::style::Style::default());
-        max_connections_per_server.set_cursor_line_style(ratatui::style::Style::default());
-        output_filename.set_cursor_line_style(ratatui::style::Style::default());
+        source.set_cursor_line_style(Style::default());
+        destination.set_cursor_line_style(Style::default());
+        max_download_limit.set_cursor_line_style(Style::default());
+        max_connections_per_server.set_cursor_line_style(Style::default());
+        output_filename.set_cursor_line_style(Style::default());
 
         let mut form = Self {
             source,
@@ -85,14 +95,49 @@ impl Default for AddDownloadForm {
             max_connections_per_server,
             output_filename,
             active_field: 0,
+            defaults,
+            output_filename_manually_edited: false,
         };
 
         form.update_cursor_styles();
         form
     }
-}
 
-impl AddDownloadForm {
+    pub(super) fn save_location(&self, preview: &SourcePreview) -> String {
+        let directory = self.effective_directory(preview);
+
+        if !self.preview_matches_source(preview) {
+            return with_trailing_separator(directory);
+        }
+
+        match &preview.state {
+            // Torrent contents and filenames are determined later.
+            SourcePreviewState::Magnet | SourcePreviewState::TorrentFile { .. } => {
+                with_trailing_separator(directory)
+            }
+
+            // A batch has several filenames, so show its dedicated folder.
+            SourcePreviewState::LinkFile { entries } if entries.len() > 1 => {
+                with_trailing_separator(directory)
+            }
+
+            _ => {
+                let custom_filename = self.output_filename().trim();
+
+                let filename = if custom_filename.is_empty() {
+                    preview.suggested_filename()
+                } else {
+                    Some(custom_filename.to_owned())
+                };
+
+                match filename {
+                    Some(filename) => append_remote_path(&directory, &filename),
+                    None => with_trailing_separator(directory),
+                }
+            }
+        }
+    }
+
     pub(super) fn source(&self) -> &str {
         self.source
             .lines()
@@ -178,6 +223,7 @@ impl AddDownloadForm {
         let mut input = TextArea::default();
         input.set_cursor_line_style(ratatui::style::Style::default());
         input.insert_str(source);
+        self.set_suggested_filename(None);
         self.source = input;
         self.update_cursor_styles();
     }
@@ -231,6 +277,60 @@ impl AddDownloadForm {
             } else {
                 hidden
             });
+    }
+
+    pub(super) fn set_suggested_filename(&mut self, filename: Option<&str>) {
+        if self.output_filename_manually_edited {
+            return;
+        }
+
+        let mut input = TextArea::default();
+        input.set_cursor_line_style(Style::default());
+
+        if let Some(filename) = filename {
+            input.insert_str(filename);
+        }
+
+        self.output_filename = input;
+        self.update_cursor_styles();
+    }
+
+    pub(super) fn mark_output_filename_edited(&mut self) {
+        self.output_filename_manually_edited = true;
+    }
+
+    fn preview_matches_source(&self, preview: &SourcePreview) -> bool {
+        let source = self.source().trim().trim_start_matches('\u{feff}').trim();
+
+        !source.is_empty() && preview.source == source
+    }
+
+    pub(super) fn effective_directory(&self, preview: &SourcePreview) -> String {
+        let base_directory = if self.destination().trim().is_empty() {
+            self.defaults.directory.as_str()
+        } else {
+            self.destination().trim()
+        };
+
+        let is_multi_link_file = self.preview_matches_source(preview)
+            && matches!(
+                &preview.state,
+                SourcePreviewState::LinkFile { entries } if entries.len() > 1
+            );
+
+        if !is_multi_link_file {
+            return base_directory.to_owned();
+        }
+
+        let source_path = Path::new(self.source());
+        let folder_name = source_path
+            .file_stem()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| String::from("link-file-import"));
+
+        let folder_name = safe_batch_directory_name(&folder_name);
+
+        append_remote_path(base_directory, &folder_name)
     }
 }
 
@@ -479,6 +579,62 @@ pub fn run(
     Ok(exit_choice)
 }
 
+fn append_remote_path(directory: &str, component: &str) -> String {
+    let separator = if directory.contains('\\') && !directory.contains('/') {
+        '\\'
+    } else {
+        '/'
+    };
+
+    let directory = directory.trim_end_matches(['/', '\\']);
+
+    if directory.is_empty() {
+        format!("{separator}{component}")
+    } else {
+        format!("{directory}{separator}{component}")
+    }
+}
+
+fn safe_batch_directory_name(name: &str) -> String {
+    let name: String = name
+        .chars()
+        .map(|character| {
+            if character.is_control()
+                || matches!(
+                    character,
+                    '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*'
+                )
+            {
+                '_'
+            } else {
+                character
+            }
+        })
+        .collect();
+
+    let name = name.trim_matches([' ', '.']);
+
+    if name.is_empty() {
+        String::from("link-file-import")
+    } else {
+        name.to_owned()
+    }
+}
+
+fn with_trailing_separator(path: String) -> String {
+    if path.ends_with('/') || path.ends_with('\\') {
+        path
+    } else {
+        let separator = if path.contains('\\') && !path.contains('/') {
+            '\\'
+        } else {
+            '/'
+        };
+
+        format!("{path}{separator}")
+    }
+}
+
 #[cfg(test)]
 mod torrent_selection_tests {
     use crate::aria2::DownloadOptions;
@@ -566,5 +722,139 @@ mod torrent_selection_tests {
         );
 
         assert_eq!(selection.selected_indices(), vec![1, 2]);
+    }
+}
+
+#[cfg(test)]
+mod add_download_form_tests {
+    use super::source_preview::{DirectFileInfo, LinkPreviewEntry};
+    use super::{
+        AddDownloadForm, DownloadDefaults, LinkCheckResult, SourcePreview, SourcePreviewState,
+    };
+
+    #[test]
+    fn initializes_fields_from_aria2_defaults() {
+        let defaults = DownloadDefaults {
+            directory: String::from("/home/user/Downloads"),
+            max_download_limit: String::from("0"),
+            max_connections_per_server: String::from("1"),
+        };
+
+        let form = AddDownloadForm::new(defaults);
+
+        assert_eq!(form.destination(), "/home/user/Downloads");
+        assert_eq!(form.max_download_limit(), "0");
+        assert_eq!(form.max_connections_per_server(), "1");
+        assert!(form.output_filename().is_empty());
+    }
+
+    #[test]
+    fn suggests_the_detected_filename_for_a_direct_download() {
+        let defaults = DownloadDefaults {
+            directory: String::from("/home/user/Downloads"),
+            max_download_limit: String::from("0"),
+            max_connections_per_server: String::from("1"),
+        };
+
+        let mut form = AddDownloadForm::new(defaults);
+        form.set_source("https://example.com/archive.zip");
+
+        let preview = SourcePreview {
+            source: String::from("https://example.com/archive.zip"),
+            state: SourcePreviewState::Direct(LinkCheckResult::DirectFile(DirectFileInfo {
+                status: 200,
+                final_url: String::from("https://example.com/archive.zip"),
+                filename: String::from("archive.zip"),
+                content_type: String::from("application/zip"),
+                size: Some(1024),
+            })),
+        };
+
+        let suggested = preview.suggested_filename();
+        form.set_suggested_filename(suggested.as_deref());
+
+        assert_eq!(form.output_filename(), "archive.zip");
+        assert_eq!(
+            form.save_location(&preview),
+            "/home/user/Downloads/archive.zip"
+        );
+    }
+
+    #[test]
+    fn uses_a_source_named_folder_for_multi_link_imports() {
+        let defaults = DownloadDefaults {
+            directory: String::from("/home/user/Downloads"),
+            max_download_limit: String::from("0"),
+            max_connections_per_server: String::from("1"),
+        };
+
+        let mut form = AddDownloadForm::new(defaults);
+        form.set_source("/home/user/Downloads/download_link_file_1.txt");
+
+        let preview = SourcePreview {
+            source: String::from("/home/user/Downloads/download_link_file_1.txt"),
+            state: SourcePreviewState::LinkFile {
+                entries: vec![
+                    LinkPreviewEntry {
+                        url: String::from("https://example.com/one.zip"),
+                        result: LinkCheckResult::Unverified(String::from("test")),
+                    },
+                    LinkPreviewEntry {
+                        url: String::from("https://example.com/two.zip"),
+                        result: LinkCheckResult::Unverified(String::from("test")),
+                    },
+                ],
+            },
+        };
+
+        assert_eq!(
+            form.effective_directory(&preview),
+            "/home/user/Downloads/download_link_file_1"
+        );
+
+        assert_eq!(
+            form.save_location(&preview),
+            "/home/user/Downloads/download_link_file_1/"
+        );
+    }
+
+    #[test]
+    fn manual_filename_is_not_overwritten_by_a_later_suggestion() {
+        let defaults = DownloadDefaults::default();
+        let mut form = AddDownloadForm::new(defaults);
+
+        form.mark_output_filename_edited();
+        form.set_suggested_filename(Some("detected.zip"));
+        form.output_filename.insert_str("custom.zip");
+        form.mark_output_filename_edited();
+        form.set_suggested_filename(Some("detected.zip"));
+
+        assert_eq!(form.output_filename(), "custom.zip");
+
+        assert!(form.output_filename().is_empty());
+    }
+
+    #[test]
+    fn appends_batch_folder_using_windows_path_separator() {
+        assert_eq!(
+            super::append_remote_path("C:\\Users\\user\\Downloads", "my-links"),
+            "C:\\Users\\user\\Downloads\\my-links"
+        );
+    }
+
+    #[test]
+    fn appends_batch_folder_using_unix_path_separator() {
+        assert_eq!(
+            super::append_remote_path("/home/user/Downloads", "my-links"),
+            "/home/user/Downloads/my-links"
+        );
+    }
+
+    #[test]
+    fn sanitizes_batch_folder_names() {
+        assert_eq!(
+            super::safe_batch_directory_name("my:download?list"),
+            "my_download_list"
+        );
     }
 }
