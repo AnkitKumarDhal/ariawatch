@@ -18,7 +18,7 @@ use crossterm::{
     execute,
     terminal::{EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode},
 };
-use directory_picker::DirectoryPicker;
+use directory_picker::{DirectoryPicker, PickerMode};
 use ratatui::{Terminal, backend::CrosstermBackend};
 use ratatui_textarea::TextArea;
 use std::{
@@ -53,6 +53,7 @@ pub(super) struct AddDownloadForm {
     source: TextArea<'static>,
     destination: TextArea<'static>,
     max_download_limit: TextArea<'static>,
+    max_connections_per_server: TextArea<'static>,
     active_field: usize,
 }
 
@@ -61,15 +62,18 @@ impl Default for AddDownloadForm {
         let mut source = TextArea::default();
         let mut destination = TextArea::default();
         let mut max_download_limit = TextArea::default();
+        let mut max_connections_per_server = TextArea::default();
 
         source.set_cursor_line_style(ratatui::style::Style::default());
         destination.set_cursor_line_style(ratatui::style::Style::default());
         max_download_limit.set_cursor_line_style(ratatui::style::Style::default());
+        max_connections_per_server.set_cursor_line_style(ratatui::style::Style::default());
 
         Self {
             source,
             destination,
             max_download_limit,
+            max_connections_per_server,
             active_field: 0,
         }
     }
@@ -116,7 +120,8 @@ impl AddDownloadForm {
         match self.active_field {
             0 => &mut self.source,
             1 => &mut self.destination,
-            _ => &mut self.max_download_limit,
+            2 => &mut self.max_download_limit,
+            _ => &mut self.max_connections_per_server,
         }
     }
 
@@ -126,9 +131,9 @@ impl AddDownloadForm {
 
     pub(super) fn cycle_focus(&mut self, reverse: bool) {
         self.active_field = if reverse {
-            (self.active_field + 2) % 3
+            (self.active_field + 3) % 4
         } else {
-            (self.active_field + 1) % 3
+            (self.active_field + 1) % 4
         };
     }
 
@@ -138,6 +143,25 @@ impl AddDownloadForm {
         input.insert_str(directory);
 
         self.destination = input;
+    }
+
+    pub(super) fn max_connections_per_server(&self) -> &str {
+        self.max_connections_per_server
+            .lines()
+            .first()
+            .map(String::as_str)
+            .unwrap_or("")
+    }
+
+    pub(super) fn connection_input(&self) -> &TextArea<'static> {
+        &self.max_connections_per_server
+    }
+
+    pub(super) fn set_source(&mut self, source: &str) {
+        let mut input = TextArea::default();
+        input.set_cursor_line_style(ratatui::style::Style::default());
+        input.insert_str(source);
+        self.source = input;
     }
 }
 

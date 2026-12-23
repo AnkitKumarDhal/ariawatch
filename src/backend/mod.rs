@@ -61,7 +61,7 @@ pub trait DownloadBackend: Send + Sync {
         indices: &[u32],
         options: &aria2::DownloadOptions,
     ) -> Result<(), String> {
-        if options.is_empty() {
+        if options.is_torrent_empty() {
             self.set_torrent_file_selection(gid, indices)
         } else {
             Err(String::from(

@@ -1,7 +1,35 @@
+use std::path::PathBuf;
+
+use crate::ui::PickerMode;
+
 use super::super::state::LoopState;
 use crossterm::event::{KeyCode, KeyEvent};
 
+fn apply_selected_path(ui: &mut LoopState, path: PathBuf, mode: PickerMode) {
+    let Some(path) = path.to_str() else {
+        ui.status_message = String::from("Selected path is not valid UTF-8");
+        return;
+    };
+
+    if let Some(form) = ui.add_input.as_mut() {
+        match mode {
+            PickerMode::Source => {
+                form.set_source(path);
+                ui.status_message = String::from("Source file selected")
+            }
+            PickerMode::Destination => {
+                form.set_destination(path);
+                ui.status_message = String::from("Destination directory selected")
+            }
+        }
+    }
+
+    ui.directory_picker = None;
+}
+
 pub(super) fn handle(key: KeyEvent, ui: &mut LoopState) {
+    let mode = ui.directory_picker.as_ref().map(|picker| picker.mode());
+
     match key.code {
         KeyCode::Up | KeyCode::Char('k') => {
             if let Some(picker) = ui.directory_picker.as_mut() {
@@ -21,8 +49,30 @@ pub(super) fn handle(key: KeyEvent, ui: &mut LoopState) {
                 .as_mut()
                 .map(|picker| picker.open_selected());
 
-            if let Some(Err(error)) = result {
-                ui.status_message = error;
+            match result {
+                Some(Ok(Some(path))) => {
+                    if let Some(mode) = mode {
+                        apply_selected_path(ui, path, mode);
+                    }
+                }
+                Some(Ok(None)) | None => {}
+                Some(Err(error)) => {
+                    ui.status_message = error;
+                }
+            }
+        }
+
+        KeyCode::Tab if mode == Some(PickerMode::Destination) => {
+            let selected_path = ui
+                .directory_picker
+                .as_ref()
+                .and_then(|picker| picker.select_current_directory());
+
+            match selected_path {
+                Some(path) => {
+                    apply_selected_path(ui, path, PickerMode::Destination);
+                }
+                None => ui.status_message = String::from("Choose a drive and press Enter first"),
             }
         }
 
@@ -34,35 +84,6 @@ pub(super) fn handle(key: KeyEvent, ui: &mut LoopState) {
 
             if let Some(Err(error)) = result {
                 ui.status_message = error;
-            }
-        }
-
-        KeyCode::Char('s') | KeyCode::Char('S') => {
-            let selected_path = ui
-                .directory_picker
-                .as_ref()
-                .and_then(|picker| picker.current_directory())
-                .map(|path| path.to_path_buf());
-
-            match selected_path {
-                Some(path) => match path.to_str() {
-                    Some(directory) => {
-                        if let Some(form) = ui.add_input.as_mut() {
-                            form.set_destination(directory);
-                        }
-
-                        ui.directory_picker = None;
-                        ui.status_message = String::from("Destination directory selected");
-                    }
-                    None => {
-                        ui.status_message =
-                            String::from("Selected directory path is not valid UTF-8");
-                    }
-                },
-
-                None => {
-                    ui.status_message = String::from("Choose a drive and press Enter first");
-                }
             }
         }
 

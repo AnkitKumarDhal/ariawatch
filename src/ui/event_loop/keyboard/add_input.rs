@@ -4,7 +4,7 @@ use crate::{
     backend::DownloadBackend,
     logging,
     ui::{
-        DirectoryPicker, TorrentPreparation, TorrentPreparationSource,
+        DirectoryPicker, PickerMode, TorrentPreparation, TorrentPreparationSource,
         event_loop::{LinkFileWorker, TorrentWorker, torrent_worker::TorrentSource},
     },
 };
@@ -104,19 +104,29 @@ pub(super) fn handle(
                 ui.status_message = String::from(
                     "Directory browsing is unavailable for external aria2; enter a server-side path",
                 );
-            } else if !ui
-                .add_input
-                .as_ref()
-                .is_some_and(|form| form.focused_field() == 1)
-            {
-                ui.status_message = String::from("Focus the destination field first");
             } else {
-                match DirectoryPicker::open_default() {
-                    Ok(picker) => {
-                        ui.directory_picker = Some(picker);
-                    }
-                    Err(error) => {
-                        ui.status_message = error;
+                let mode = ui
+                    .add_input
+                    .as_ref()
+                    .and_then(|form| match form.focused_field() {
+                        0 => Some(PickerMode::Source),
+                        1 => Some(PickerMode::Destination),
+                        _ => None,
+                    });
+
+                match mode {
+                    Some(mode) => match DirectoryPicker::open_default(mode) {
+                        Ok(picker) => {
+                            ui.directory_picker = Some(picker);
+                        }
+
+                        Err(error) => {
+                            ui.status_message = error;
+                        }
+                    },
+
+                    None => {
+                        ui.status_message = String::from("Focus Source or Destination to browse");
                     }
                 }
             }
@@ -132,6 +142,7 @@ pub(super) fn handle(
             let value = normalize_input(form.source()).to_owned();
             let directory = form.destination().to_owned();
             let speed_limit = form.max_download_limit().to_owned();
+            let max_connections = form.max_connections_per_server().to_owned();
 
             if value.is_empty() {
                 ui.status_message =
@@ -140,14 +151,15 @@ pub(super) fn handle(
                 return;
             }
 
-            let options = match DownloadOptions::from_inputs(&directory, &speed_limit) {
-                Ok(options) => options,
-                Err(error) => {
-                    ui.status_message = error;
-                    ui.redraw_needed = true;
-                    return;
-                }
-            };
+            let options =
+                match DownloadOptions::from_inputs(&directory, &speed_limit, &max_connections) {
+                    Ok(options) => options,
+                    Err(error) => {
+                        ui.status_message = error;
+                        ui.redraw_needed = true;
+                        return;
+                    }
+                };
 
             ui.add_input = None;
 

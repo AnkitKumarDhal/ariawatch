@@ -3,20 +3,67 @@ use std::{
     path::{Path, PathBuf},
 };
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum PickerMode {
+    Source,
+    Destination,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum EntryKind {
+    Directory,
+    File,
+}
+
+#[derive(Debug, Clone)]
+pub(super) struct PickerEntry {
+    path: PathBuf,
+    kind: EntryKind,
+}
+
+impl PickerEntry {
+    fn directory(path: PathBuf) -> Self {
+        Self {
+            path,
+            kind: EntryKind::Directory,
+        }
+    }
+
+    fn file(path: PathBuf) -> Self {
+        Self {
+            path,
+            kind: EntryKind::File,
+        }
+    }
+
+    pub(super) fn is_directory(&self) -> bool {
+        self.kind == EntryKind::Directory
+    }
+
+    pub(super) fn display_name(&self, drive_list: bool) -> String {
+        if drive_list {
+            return self.path.display().to_string();
+        }
+
+        self.path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| self.path.display().to_string())
+    }
+}
+
 pub(super) struct DirectoryPicker {
+    mode: PickerMode,
     current_directory: Option<PathBuf>,
-    directories: Vec<PathBuf>,
+    entries: Vec<PickerEntry>,
     selected: usize,
 }
 
 impl DirectoryPicker {
-    pub(super) fn open_default() -> Result<Self, String> {
-        let home = home_directory();
-
-        let start = home
-            .as_ref()
-            .map(|path| path.join("Downloads"))
+    pub(super) fn open_default(mode: PickerMode) -> Result<Self, String> {
+        let start = dirs::download_dir()
             .filter(|path| path.is_dir())
+            .or_else(|| dirs::home_dir().filter(|path| path.is_dir()))
             .or_else(|| {
                 #[cfg(unix)]
                 {
@@ -25,32 +72,36 @@ impl DirectoryPicker {
 
                 #[cfg(windows)]
                 {
-                    home.clone().filter(|path| path.is_dir())
+                    None
                 }
             })
-            .or(home)
             .or_else(|| std::env::current_dir().ok())
             .ok_or_else(|| String::from("Could not determine a starting directory"))?;
 
-        Self::from_directory(start)
+        Self::from_directory(start, mode)
     }
 
-    fn from_directory(path: PathBuf) -> Result<Self, String> {
-        let directories = read_directories(&path)?;
+    fn from_directory(path: PathBuf, mode: PickerMode) -> Result<Self, String> {
+        let entries = read_entries(&path, mode)?;
 
         Ok(Self {
+            mode,
             current_directory: Some(path),
-            directories,
+            entries,
             selected: 0,
         })
+    }
+
+    pub(super) fn mode(&self) -> PickerMode {
+        self.mode
     }
 
     pub(super) fn current_directory(&self) -> Option<&Path> {
         self.current_directory.as_deref()
     }
 
-    pub(super) fn directories(&self) -> &[PathBuf] {
-        &self.directories
+    pub(super) fn entries(&self) -> &[PickerEntry] {
+        &self.entries
     }
 
     pub(super) fn selected_index(&self) -> usize {
@@ -62,29 +113,44 @@ impl DirectoryPicker {
     }
 
     pub(super) fn move_previous(&mut self) {
-        if self.directories.is_empty() {
+        if self.entries.is_empty() {
             return;
         }
 
         self.selected = if self.selected == 0 {
-            self.directories.len() - 1
+            self.entries.len() - 1
         } else {
             self.selected - 1
         };
     }
 
     pub(super) fn move_next(&mut self) {
-        if !self.directories.is_empty() {
-            self.selected = (self.selected + 1) % self.directories.len();
+        if !self.entries.is_empty() {
+            self.selected = (self.selected + 1) % self.entries.len();
         }
     }
 
-    pub(super) fn open_selected(&mut self) -> Result<(), String> {
-        let Some(path) = self.directories.get(self.selected).cloned() else {
-            return Ok(());
+    // Opens a directory, or returns a selected file in Source mode.
+    pub(super) fn open_selected(&mut self) -> Result<Option<PathBuf>, String> {
+        let Some(entry) = self.entries.get(self.selected).cloned() else {
+            return Ok(None);
         };
 
-        self.load_directory(path)
+        if entry.is_directory() {
+            self.load_directory(entry.path)?;
+            Ok(None)
+        } else {
+            Ok(Some(entry.path))
+        }
+    }
+
+    // Destination mode chooses the directory currently being displayed.
+    pub(super) fn select_current_directory(&self) -> Option<PathBuf> {
+        if self.mode == PickerMode::Destination {
+            self.current_directory.clone()
+        } else {
+            None
+        }
     }
 
     pub(super) fn go_parent(&mut self) -> Result<(), String> {
@@ -105,7 +171,7 @@ impl DirectoryPicker {
         #[cfg(windows)]
         {
             self.current_directory = None;
-            self.directories = available_drive_roots();
+            self.entries = available_drive_roots();
             self.selected = 0;
         }
 
@@ -113,61 +179,74 @@ impl DirectoryPicker {
     }
 
     fn load_directory(&mut self, path: PathBuf) -> Result<(), String> {
-        let directories = read_directories(&path)?;
+        let entries = read_entries(&path, self.mode)?;
 
         self.current_directory = Some(path);
-        self.directories = directories;
+        self.entries = entries;
         self.selected = 0;
 
         Ok(())
     }
 }
 
-fn read_directories(path: &Path) -> Result<Vec<PathBuf>, String> {
+fn read_entries(path: &Path, mode: PickerMode) -> Result<Vec<PickerEntry>, String> {
     let entries = fs::read_dir(path)
         .map_err(|error| format!("Could not read directory {}: {error}", path.display()))?;
 
-    let mut directories = Vec::new();
+    let mut result = Vec::new();
 
     for entry in entries.flatten() {
         let path = entry.path();
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
 
-        if path.is_dir() {
-            directories.push(path);
+        if file_type.is_dir() {
+            result.push(PickerEntry::directory(path));
+        } else if mode == PickerMode::Source
+            && file_type.is_file()
+            && is_supported_source_file(&path)
+        {
+            result.push(PickerEntry::file(path));
         }
     }
 
-    directories.sort_by_key(|path| {
-        path.file_name()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .to_lowercase()
+    result.sort_by(|left, right| {
+        let left_kind = if left.is_directory() { 0 } else { 1 };
+        let right_kind = if right.is_directory() { 0 } else { 1 };
+
+        left_kind.cmp(&right_kind).then_with(|| {
+            left.display_name(false)
+                .to_lowercase()
+                .cmp(&right.display_name(false).to_lowercase())
+        })
     });
 
-    Ok(directories)
+    Ok(result)
 }
 
-#[cfg(unix)]
-fn home_directory() -> Option<PathBuf> {
-    std::env::var_os("HOME").map(PathBuf::from)
+fn is_supported_source_file(path: &Path) -> bool {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| {
+            ["torrent", "txt", "links", "list"]
+                .iter()
+                .any(|supported| extension.eq_ignore_ascii_case(supported))
+        })
 }
 
 #[cfg(windows)]
-fn home_directory() -> Option<PathBuf> {
-    std::env::var_os("USERPROFILE").map(PathBuf::from)
-}
-
-#[cfg(windows)]
-fn available_drive_roots() -> Vec<PathBuf> {
+fn available_drive_roots() -> Vec<PickerEntry> {
     (b'A'..=b'Z')
         .map(|letter| PathBuf::from(format!("{}:\\", char::from(letter))))
         .filter(|path| path.is_dir())
+        .map(PickerEntry::directory)
         .collect()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::DirectoryPicker;
+    use super::{DirectoryPicker, PickerMode};
     use std::{
         fs,
         path::PathBuf,
@@ -187,36 +266,72 @@ mod tests {
     }
 
     #[test]
-    fn lists_only_directories_in_alphabetical_order() {
+    fn destination_mode_lists_only_directories() {
         let root = test_root();
 
         fs::create_dir_all(root.join("Beta")).unwrap();
         fs::create_dir_all(root.join("alpha")).unwrap();
-        fs::write(root.join("file.txt"), "not a directory").unwrap();
+        fs::write(root.join("file.torrent"), "not a directory").unwrap();
 
-        let picker = DirectoryPicker::from_directory(root.clone()).unwrap();
+        let picker =
+            DirectoryPicker::from_directory(root.clone(), PickerMode::Destination).unwrap();
 
-        assert_eq!(picker.directories().len(), 2);
-        assert_eq!(picker.directories()[0].file_name().unwrap(), "alpha");
-        assert_eq!(picker.directories()[1].file_name().unwrap(), "Beta");
+        assert_eq!(picker.entries().len(), 2);
+        assert_eq!(picker.entries()[0].display_name(false), "alpha");
+        assert_eq!(picker.entries()[1].display_name(false), "Beta");
 
         fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
-    fn navigates_into_a_directory_and_back() {
+    fn source_mode_lists_directories_and_supported_files() {
+        let root = test_root();
+
+        fs::create_dir_all(root.join("folder")).unwrap();
+        fs::write(root.join("movie.torrent"), "torrent").unwrap();
+        fs::write(root.join("downloads.TXT"), "links").unwrap();
+        fs::write(root.join("notes.md"), "unsupported").unwrap();
+        fs::write(root.join("archive.zip"), "unsupported").unwrap();
+
+        let picker = DirectoryPicker::from_directory(root.clone(), PickerMode::Source).unwrap();
+
+        assert_eq!(picker.entries().len(), 3);
+        assert!(picker.entries()[0].is_directory());
+
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn opens_directories_and_returns_selected_source_files() {
         let root = test_root();
         let child = root.join("child");
+        let source = root.join("example.torrent");
 
         fs::create_dir_all(&child).unwrap();
+        fs::write(&source, "torrent").unwrap();
 
-        let mut picker = DirectoryPicker::from_directory(root.clone()).unwrap();
+        let mut picker = DirectoryPicker::from_directory(root.clone(), PickerMode::Source).unwrap();
 
         picker.open_selected().unwrap();
         assert_eq!(picker.current_directory(), Some(child.as_path()));
 
         picker.go_parent().unwrap();
-        assert_eq!(picker.current_directory(), Some(root.as_path()));
+        picker.move_next();
+
+        assert_eq!(picker.open_selected().unwrap(), Some(source));
+
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn destination_mode_can_select_the_current_directory() {
+        let root = test_root();
+        fs::create_dir_all(&root).unwrap();
+
+        let picker =
+            DirectoryPicker::from_directory(root.clone(), PickerMode::Destination).unwrap();
+
+        assert_eq!(picker.select_current_directory(), Some(root.clone()));
 
         fs::remove_dir_all(root).unwrap();
     }
@@ -228,7 +343,8 @@ mod tests {
         fs::create_dir_all(root.join("one")).unwrap();
         fs::create_dir_all(root.join("two")).unwrap();
 
-        let mut picker = DirectoryPicker::from_directory(root.clone()).unwrap();
+        let mut picker =
+            DirectoryPicker::from_directory(root.clone(), PickerMode::Destination).unwrap();
 
         picker.move_previous();
         assert_eq!(picker.selected_index(), 1);

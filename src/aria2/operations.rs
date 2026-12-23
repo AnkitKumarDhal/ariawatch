@@ -705,7 +705,7 @@ mod control_tests {
 
     #[test]
     fn builds_add_uri_request_with_per_download_options() {
-        let options = DownloadOptions::from_inputs("/mnt/storage/Downloads", "2M").unwrap();
+        let options = DownloadOptions::from_inputs("/mnt/storage/Downloads", "2M", "").unwrap();
 
         let request =
             build_add_uri_request_with_options("https://example.com/file.zip", &options, None)

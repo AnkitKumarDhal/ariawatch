@@ -4,8 +4,8 @@ use crate::{
     domain::download::Download,
     history::HistoryEntry,
     ui::{
-        AddDownloadForm, DirectoryPicker, Theme, TorrentPreparation, TorrentPreparationSource,
-        TorrentSelection,
+        AddDownloadForm, DirectoryPicker, PickerMode, Theme, TorrentPreparation,
+        TorrentPreparationSource, TorrentSelection,
         formatting::{format_bytes, format_duration},
         theme::{ANSI_BRIGHT_BLUE, ANSI_BRIGHT_RED, ANSI_BRIGHT_YELLOW},
     },
@@ -57,6 +57,17 @@ fn centered_rect_with_height(percent_x: u16, height: u16, area: Rect) -> Rect {
         area.y + area.height.saturating_sub(height) / 2,
         width,
         height,
+    )
+}
+
+fn centered_horizontal_rect(percent: u16, area: Rect) -> Rect {
+    let width = (u32::from(area.width) * u32::from(percent) / 100) as u16;
+
+    Rect::new(
+        area.x + area.width.saturating_sub(width) / 2,
+        area.y,
+        width,
+        area.height,
     )
 }
 
@@ -160,7 +171,7 @@ fn draw_add_field(
 }
 
 pub(super) fn draw_add_dialog(frame: &mut Frame<'_>, form: &AddDownloadForm, theme: &Theme) {
-    let area = centered_rect_with_height(78, 17, frame.area());
+    let area = centered_rect_with_height(68, 17, frame.area());
     frame.render_widget(Clear, area);
 
     let block = Block::default()
@@ -195,7 +206,7 @@ pub(super) fn draw_add_dialog(frame: &mut Frame<'_>, form: &AddDownloadForm, the
 
     draw_add_field(
         frame,
-        sections[2],
+        centered_horizontal_rect(92, sections[2]),
         "Source",
         form.source_input(),
         form.focused_field() == 0,
@@ -203,14 +214,14 @@ pub(super) fn draw_add_dialog(frame: &mut Frame<'_>, form: &AddDownloadForm, the
     );
 
     frame.render_widget(
-        Paragraph::new("Destination directory (Ctrl+B: browse in local mode)")
+        Paragraph::new("Destination directory · Ctrl+B: browse")
             .style(Style::default().fg(theme.muted)),
         sections[3],
     );
 
     draw_add_field(
         frame,
-        sections[4],
+        centered_horizontal_rect(74, sections[4]),
         "Destination",
         form.destination_input(),
         form.focused_field() == 1,
@@ -218,22 +229,38 @@ pub(super) fn draw_add_dialog(frame: &mut Frame<'_>, form: &AddDownloadForm, the
     );
 
     frame.render_widget(
-        Paragraph::new("Max download speed (blank = default; examples: 512K, 2M, 0)")
+        Paragraph::new("Download options · blank values use aria2 defaults")
             .style(Style::default().fg(theme.muted)),
         sections[5],
     );
 
+    let option_row = centered_horizontal_rect(84, sections[6]);
+
+    let columns = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([Constraint::Percentage(55), Constraint::Percentage(45)])
+        .split(option_row);
+
     draw_add_field(
         frame,
-        sections[6],
-        "Speed limit",
+        centered_horizontal_rect(94, columns[0]),
+        "Max download speed",
         form.speed_input(),
         form.focused_field() == 2,
         theme,
     );
 
+    draw_add_field(
+        frame,
+        centered_horizontal_rect(94, columns[1]),
+        "Connections/server",
+        form.connection_input(),
+        form.focused_field() == 3,
+        theme,
+    );
+
     frame.render_widget(
-        Paragraph::new("Tab: next field    Shift+Tab: previous    Enter: add    Esc: cancel")
+        Paragraph::new("Tab/Shift+Tab: fields    Enter: add    Esc: cancel")
             .alignment(Alignment::Center)
             .style(Style::default().fg(theme.muted)),
         sections[7],
@@ -248,10 +275,15 @@ pub(super) fn draw_directory_picker_dialog(
     let area = centered_rect(72, 75, frame.area());
     frame.render_widget(Clear, area);
 
+    let title = match picker.mode() {
+        PickerMode::Source => " Choose Source File ",
+        PickerMode::Destination => " Choose Destination Directory ",
+    };
+
     let block = Block::default()
         .borders(Borders::ALL)
         .border_style(Style::default().fg(theme.border))
-        .title(" Choose Destination Directory ")
+        .title(title)
         .title_alignment(Alignment::Center)
         .title_style(
             Style::default()
@@ -282,24 +314,29 @@ pub(super) fn draw_directory_picker_dialog(
     );
 
     let items = picker
-        .directories()
+        .entries()
         .iter()
-        .map(|path| {
-            let name = if picker.is_drive_list() {
-                path.display().to_string()
+        .map(|entry| {
+            let name = entry.display_name(picker.is_drive_list());
+
+            let label = if entry.is_directory() {
+                format!("[DIR]  {name}/")
             } else {
-                path.file_name()
-                    .map(|name| name.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| path.display().to_string())
+                format!("[FILE] {name}")
             };
 
-            ListItem::new(format!("  {name}/"))
+            ListItem::new(label)
         })
         .collect::<Vec<_>>();
 
     if items.is_empty() {
+        let message = match picker.mode() {
+            PickerMode::Source => "No supported source files or subdirectories",
+            PickerMode::Destination => "No subdirectories",
+        };
+
         frame.render_widget(
-            Paragraph::new("No subdirectories")
+            Paragraph::new(message)
                 .alignment(Alignment::Center)
                 .style(Style::default().fg(theme.muted)),
             sections[1],
@@ -315,12 +352,19 @@ pub(super) fn draw_directory_picker_dialog(
         frame.render_stateful_widget(list, sections[1], &mut list_state);
     }
 
+    let footer = match picker.mode() {
+        PickerMode::Source => {
+            "↑/↓: select    Enter: open folder / choose file    Backspace: parent    Esc: cancel"
+        }
+        PickerMode::Destination => {
+            "↑/↓: select    Enter: open folder    Tab: use this folder    Backspace: parent    Esc: cancel"
+        }
+    };
+
     frame.render_widget(
-        Paragraph::new(
-            "↑/↓: select    Enter: open    Backspace: parent    S: use folder    Esc: cancel",
-        )
-        .alignment(Alignment::Center)
-        .style(Style::default().fg(theme.muted)),
+        Paragraph::new(footer)
+            .alignment(Alignment::Center)
+            .style(Style::default().fg(theme.muted)),
         sections[2],
     );
 }
