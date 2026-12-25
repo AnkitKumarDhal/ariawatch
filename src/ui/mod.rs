@@ -43,6 +43,23 @@ pub enum ExitChoice {
     StopController,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum InspectorTab {
+    Overview,
+    Files,
+}
+
+impl InspectorTab {
+    pub(super) const ALL: [Self; 2] = [Self::Overview, Self::Files];
+
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            Self::Overview => "Overview",
+            Self::Files => "Files",
+        }
+    }
+}
+
 // this is the struct that stores the details of the download that was requested to be removed
 #[derive(Debug, Clone)]
 struct PendingRemovalItem {

@@ -5,8 +5,8 @@ use crate::{
     aria2::DownloadDefaults,
     history::HistoryEntry,
     ui::{
-        AddDownloadForm, DirectoryPicker, PendingRemoval, SourcePreview, TorrentPreparation,
-        TorrentSelection,
+        AddDownloadForm, DirectoryPicker, InspectorTab, PendingRemoval, SourcePreview,
+        TorrentPreparation, TorrentSelection,
     },
 };
 
@@ -39,6 +39,7 @@ pub(super) struct LoopState {
     pub(super) inspector_file_selection: usize,
     pub(super) directory_picker: Option<DirectoryPicker>,
     pub(super) download_defaults: DownloadDefaults,
+    pub(super) inspector_tab: InspectorTab,
     inspector_file_gid: Option<String>,
 }
 
@@ -67,6 +68,7 @@ impl LoopState {
             inspector_file_gid: None,
             directory_picker: None,
             download_defaults: DownloadDefaults::default(),
+            inspector_tab: InspectorTab::Overview,
         }
     }
 
@@ -136,6 +138,21 @@ impl LoopState {
             self.focused_pane = DashboardPane::Queue;
         }
     }
+
+    pub(super) fn cycle_inspector_tab(&mut self, reverse: bool) {
+        let current = InspectorTab::ALL
+            .iter()
+            .position(|tab| *tab == self.inspector_tab)
+            .unwrap_or(0);
+
+        let next = if reverse {
+            (current + InspectorTab::ALL.len() - 1) % InspectorTab::ALL.len()
+        } else {
+            (current + 1) % InspectorTab::ALL.len()
+        };
+
+        self.inspector_tab = InspectorTab::ALL[next];
+    }
 }
 
 #[cfg(test)]
@@ -147,6 +164,7 @@ mod tests {
             download::{Download, DownloadFile},
             status::Status,
         },
+        ui::InspectorTab,
     };
 
     fn state_with_multiple_files() -> AppState {
@@ -298,5 +316,31 @@ mod tests {
         state.set_filter_sidebar_visible(false);
 
         assert_eq!(state.focused_pane, DashboardPane::Queue);
+    }
+
+    #[test]
+    fn inspector_tab_navigation_cycles_and_wraps() {
+        let mut ui = LoopState::new();
+
+        assert_eq!(ui.inspector_tab, InspectorTab::Overview);
+
+        ui.cycle_inspector_tab(false);
+        assert_eq!(ui.inspector_tab, InspectorTab::Files);
+
+        ui.cycle_inspector_tab(false);
+        assert_eq!(ui.inspector_tab, InspectorTab::Overview);
+    }
+
+    #[test]
+    fn inspector_tab_navigation_works_in_reverse() {
+        let mut ui = LoopState::new();
+
+        ui.cycle_inspector_tab(true);
+
+        assert_eq!(ui.inspector_tab, InspectorTab::Files);
+
+        ui.cycle_inspector_tab(true);
+
+        assert_eq!(ui.inspector_tab, InspectorTab::Overview);
     }
 }

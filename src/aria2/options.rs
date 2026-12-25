@@ -214,13 +214,13 @@ impl DownloadDefaults {
         let max_connections_per_server = options
             .get("max-connection-per-server")
             .and_then(Value::as_str)
-            .unwrap_or("1");
+            .unwrap_or("16");
 
         let split = options
             .get("split")
             .and_then(Value::as_str)
             .filter(|value| !value.trim().is_empty())
-            .unwrap_or("5");
+            .unwrap_or("16");
 
         Ok(Self {
             directory: directory.to_owned(),

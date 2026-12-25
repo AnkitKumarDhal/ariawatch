@@ -13,7 +13,7 @@ use crate::{
     app_state::AppState,
     history::HistoryEntry,
     ui::{
-        AddDownloadForm, DirectoryPicker, SourcePreview, Theme, TorrentPreparation,
+        AddDownloadForm, DirectoryPicker, InspectorTab, SourcePreview, Theme, TorrentPreparation,
         TorrentSelection,
         dialogs::{draw_directory_picker_dialog, draw_download_files_dialog, draw_search_dialog},
     },
@@ -44,6 +44,7 @@ pub(super) struct DrawContext<'a> {
     pub(super) queue_focused: bool,
     pub(super) inspector_focused: bool,
     pub(super) inspector_file_selection: usize,
+    pub(super) inspector_tab: InspectorTab,
     pub(super) directory_picker: Option<&'a mut DirectoryPicker>,
     pub(super) theme: &'a Theme,
 }
@@ -70,15 +71,16 @@ pub(super) fn draw(frame: &mut Frame<'_>, context: DrawContext<'_>) {
         queue_focused,
         inspector_focused,
         inspector_file_selection,
+        inspector_tab,
         directory_picker,
         theme,
     } = context;
 
     // different heights for torrent and normal DDLs
     let info_height = match state.selected_download() {
-        Some(download) if download.files.len() > 1 => 12,
-        Some(download) if download.torrent.is_some() => 11,
-        _ => 9,
+        Some(download) if download.files.len() > 1 => 13,
+        Some(download) if download.torrent.is_some() => 12,
+        _ => 10,
     };
 
     // 4 sections for the TUI
@@ -109,6 +111,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, context: DrawContext<'_>) {
         sections[2],
         state,
         inspector_focused,
+        inspector_tab,
         inspector_file_selection,
         theme,
     );

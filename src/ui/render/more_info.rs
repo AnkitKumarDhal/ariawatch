@@ -4,7 +4,7 @@ use crate::{
     app_state::AppState,
     domain::status::Status,
     ui::{
-        Theme,
+        InspectorTab, Theme,
         formatting::{format_bytes, format_duration},
         theme::{ANSI_BLUE, ANSI_BRIGHT_MAGENTA, ANSI_MAGENTA, ANSI_WHITE},
     },
@@ -71,11 +71,147 @@ fn detail_line(label: &str, value: &str, content_width: usize, ellipsis: &str) -
     )
 }
 
+fn draw_inspector_tabs(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    active_tab: InspectorTab,
+    focused: bool,
+    theme: &Theme,
+) {
+    let mut spans = Vec::new();
+
+    for (index, tab) in InspectorTab::ALL.iter().copied().enumerate() {
+        if index > 0 {
+            spans.push(Span::styled(
+                format!(" {} ", theme.symbols.separator),
+                Style::default().fg(theme.muted),
+            ));
+        }
+
+        let style = if tab == active_tab {
+            let style = Style::default().fg(theme.accent);
+
+            if focused {
+                style.add_modifier(Modifier::BOLD)
+            } else {
+                style
+            }
+        } else {
+            Style::default().fg(theme.muted)
+        };
+
+        spans.push(Span::styled(format!(" {} ", tab.label()), style));
+    }
+
+    spans.push(Span::styled(
+        "  Left/Right: switch",
+        Style::default().fg(theme.muted),
+    ));
+
+    frame.render_widget(Paragraph::new(Line::from(spans)), area);
+}
+
+fn visible_file_range(
+    file_count: usize,
+    selected_index: usize,
+    visible_rows: usize,
+) -> std::ops::Range<usize> {
+    if file_count == 0 || visible_rows == 0 {
+        return 0..0;
+    }
+
+    let selected_index = selected_index.min(file_count - 1);
+
+    let first = selected_index
+        .saturating_sub(visible_rows / 2)
+        .min(file_count.saturating_sub(visible_rows));
+
+    first..(first + visible_rows).min(file_count)
+}
+
+fn draw_files(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    state: &AppState,
+    selected_file_index: usize,
+    theme: &Theme,
+) {
+    let Some(download) = state.selected_download() else {
+        frame.render_widget(
+            Paragraph::new(Span::styled(
+                "No download selected.",
+                Style::default().fg(theme.muted),
+            )),
+            area,
+        );
+        return;
+    };
+
+    if download.files.is_empty() {
+        frame.render_widget(
+            Paragraph::new(Span::styled(
+                "No file entries available.",
+                Style::default().fg(theme.muted),
+            )),
+            area,
+        );
+        return;
+    }
+
+    let file_count = download.files.len();
+    let selected_index = selected_file_index.min(file_count - 1);
+
+    let visible_range = visible_file_range(file_count, selected_index, usize::from(area.height));
+
+    if visible_range.is_empty() {
+        return;
+    }
+
+    let lines = download
+        .files
+        .iter()
+        .enumerate()
+        .skip(visible_range.start)
+        .take(visible_range.len())
+        .map(|(index, file)| {
+            let marker = if index == selected_index {
+                theme.symbols.list_cursor
+            } else {
+                " "
+            };
+
+            let value = format!(
+                "{} {}/{} {} {} {} / {}",
+                marker,
+                index + 1,
+                file_count,
+                file.path,
+                theme.symbols.separator,
+                format_bytes(file.downloaded),
+                format_bytes(file.size),
+            );
+
+            let value = truncate_to_width(&value, usize::from(area.width), theme.symbols.ellipsis);
+
+            let style = if index == selected_index {
+                theme.selected_style()
+            } else {
+                Style::default().fg(theme.ansi[ANSI_WHITE])
+            };
+
+            Line::from(Span::styled(value, style))
+        })
+        .collect::<Vec<_>>();
+
+    frame.render_widget(Paragraph::new(lines), area);
+}
+
 pub(super) fn draw(
     frame: &mut Frame<'_>,
     area: Rect,
     state: &AppState,
     focused: bool,
+    inspector_tab: InspectorTab,
     selected_file_index: usize,
     theme: &Theme,
 ) {
@@ -100,10 +236,27 @@ pub(super) fn draw(
     let details_inner = details_block.inner(area);
     frame.render_widget(details_block, area);
 
+    let inspector_sections = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Length(1), Constraint::Min(0)])
+        .split(details_inner);
+
+    draw_inspector_tabs(frame, inspector_sections[0], inspector_tab, focused, theme);
+
+    if inspector_tab == InspectorTab::Files {
+        draw_files(
+            frame,
+            inspector_sections[1],
+            state,
+            selected_file_index,
+            theme,
+        );
+    }
+
     let details_sections = Layout::default()
         .direction(Direction::Vertical)
         .constraints([Constraint::Min(0), Constraint::Length(1)])
-        .split(details_inner);
+        .split(inspector_sections[1]);
 
     if let Some(download) = selected_download {
         let content_width = usize::from(details_sections[0].width);
@@ -257,6 +410,8 @@ pub(super) fn draw(
 
 #[cfg(test)]
 mod tests {
+    use crate::ui::render::more_info::visible_file_range;
+
     use super::truncate_to_width;
     use unicode_width::UnicodeWidthStr;
 
@@ -291,5 +446,26 @@ mod tests {
     #[test]
     fn ascii_ellipsis_respects_small_widths() {
         assert_eq!(truncate_to_width("abcdefgh", 2, "..."), "..");
+    }
+
+    #[test]
+    fn file_viewport_keeps_selected_file_visible_near_bottom() {
+        assert_eq!(visible_file_range(10, 8, 4), 6..10);
+    }
+
+    #[test]
+    fn file_viewport_keeps_selected_file_visible_near_top() {
+        assert_eq!(visible_file_range(10, 1, 4), 0..4);
+    }
+
+    #[test]
+    fn file_viewport_handles_lists_shorter_than_the_panel() {
+        assert_eq!(visible_file_range(3, 2, 8), 0..3);
+    }
+
+    #[test]
+    fn file_viewport_handles_empty_lists_and_zero_height() {
+        assert_eq!(visible_file_range(0, 0, 5), 0..0);
+        assert_eq!(visible_file_range(5, 2, 0), 0..0);
     }
 }

@@ -122,6 +122,16 @@ pub(super) fn handle(
             ui.redraw_needed = true;
         }
 
+        KeyCode::Left if ui.focused_pane == DashboardPane::Inspector => {
+            ui.cycle_inspector_tab(true);
+            ui.redraw_needed = true;
+        }
+
+        KeyCode::Right if ui.focused_pane == DashboardPane::Inspector => {
+            ui.cycle_inspector_tab(false);
+            ui.redraw_needed = true;
+        }
+
         KeyCode::Down | KeyCode::Char('j') if ui.focused_pane == DashboardPane::Inspector => {
             ui.move_inspector_files(state, true);
             ui.redraw_needed = true;
