@@ -95,7 +95,11 @@ pub(super) fn draw_exit_dialog(frame: &mut Frame<'_>, selected: usize, theme: &T
     let option_label_width = "[C / Esc] Cancel".len();
 
     let option = |label: &str, index: usize| {
-        let marker = if selected == index { "›" } else { " " };
+        let marker = if selected == index {
+            theme.symbols.list_cursor
+        } else {
+            " "
+        };
 
         let label = if narrow {
             format!("{label:<width$}", width = option_label_width)
@@ -213,7 +217,7 @@ pub(super) fn draw_add_dialog(
     draw_add_field(
         frame,
         sections[1],
-        "Source · Ctrl+B: browse",
+        &format!("Source {} Ctrl+B: browse", theme.symbols.separator),
         form.source_input(),
         form.focused_field() == 0,
         theme,
@@ -244,7 +248,7 @@ pub(super) fn draw_add_dialog(
     draw_add_field(
         frame,
         configuration[0],
-        "Destination · Ctrl+B: browse",
+        &format!("Destination {} Ctrl+B: browse", theme.symbols.separator),
         form.destination_input(),
         form.focused_field() == 1,
         theme,
@@ -298,7 +302,7 @@ pub(super) fn draw_add_dialog(
     draw_add_field(
         frame,
         final_fields[2],
-        "Custom filename · optional",
+        &format!("Custom filename {} optional", theme.symbols.separator),
         form.filename_input(),
         form.focused_field() == 5,
         theme,
@@ -415,13 +419,16 @@ fn draw_source_preview(frame: &mut Frame<'_>, area: Rect, preview: &SourcePrevie
 
             for entry in entries.iter().take(7) {
                 let (symbol, style) = match &entry.result {
-                    LinkCheckResult::DirectFile(_) => ("✓", Style::default().fg(theme.accent)),
+                    LinkCheckResult::DirectFile(_) => {
+                        (theme.symbols.success, Style::default().fg(theme.accent))
+                    }
                     LinkCheckResult::Unverified(_) => {
                         ("?", Style::default().fg(theme.ansi[ANSI_BRIGHT_YELLOW]))
                     }
-                    LinkCheckResult::WebPage { .. } | LinkCheckResult::Unavailable(_) => {
-                        ("✕", Style::default().fg(theme.ansi[ANSI_BRIGHT_RED]))
-                    }
+                    LinkCheckResult::WebPage { .. } | LinkCheckResult::Unavailable(_) => (
+                        theme.symbols.failure,
+                        Style::default().fg(theme.ansi[ANSI_BRIGHT_RED]),
+                    ),
                 };
 
                 let label = entry
@@ -438,7 +445,11 @@ fn draw_source_preview(frame: &mut Frame<'_>, area: Rect, preview: &SourcePrevie
             }
 
             if entries.len() > 7 {
-                lines.push(Line::from(format!("… and {} more", entries.len() - 7)));
+                lines.push(Line::from(format!(
+                    "{} and {} more",
+                    theme.symbols.ellipsis,
+                    entries.len() - 7
+                )));
             }
         }
 
@@ -523,11 +534,15 @@ fn append_link_result_lines<'a>(
 
 const DIRECTORY_PICKER_SCROLL_PADDING: usize = 3;
 
-fn directory_picker_list(items: Vec<ListItem<'static>>, selected_style: Style) -> List<'static> {
+fn directory_picker_list(
+    items: Vec<ListItem<'static>>,
+    selected_style: Style,
+    selected_symbol: &str,
+) -> List<'static> {
     List::new(items)
         .scroll_padding(DIRECTORY_PICKER_SCROLL_PADDING)
         .highlight_style(selected_style)
-        .highlight_symbol("› ")
+        .highlight_symbol(format!("{selected_symbol} "))
 }
 
 pub(super) fn draw_directory_picker_dialog(
@@ -581,7 +596,12 @@ pub(super) fn draw_directory_picker_dialog(
         .iter()
         .map(|entry| {
             let name = entry.display_name(picker.is_drive_list());
-            let label = format!("{}\u{2002}{}", entry.icon(), name);
+            let label = format!(
+                "{}{}{}",
+                entry.icon(&theme.symbols),
+                theme.symbols.icon_gap,
+                name
+            );
             ListItem::new(label)
         })
         .collect::<Vec<_>>();
@@ -602,7 +622,7 @@ pub(super) fn draw_directory_picker_dialog(
         let mut list_state = ListState::default().with_offset(picker.scroll_offset());
         list_state.select(Some(picker.selected_index()));
 
-        let list = directory_picker_list(items, theme.selected_style());
+        let list = directory_picker_list(items, theme.selected_style(), theme.symbols.list_cursor);
         frame.render_stateful_widget(list, sections[1], &mut list_state);
         picker.set_scroll_offset(list_state.offset());
     }
@@ -615,10 +635,16 @@ pub(super) fn draw_directory_picker_dialog(
 
     let instructions = match picker.mode() {
         PickerMode::Source => {
-            "↑/↓: select    Enter: open folder / choose file    Backspace: parent    Esc: cancel"
+            format!(
+                "{}: select    Enter: open folder / choose file    Backspace: parent    Esc: cancel",
+                theme.symbols.up_down
+            )
         }
         PickerMode::Destination => {
-            "↑/↓: select    Enter: open folder    Tab: use this folder    Backspace: parent    Esc: cancel"
+            format!(
+                "{}: select    Enter: open folder    Tab: use this folder    Backspace: parent    Esc: cancel",
+                theme.symbols.up_down
+            )
         }
     };
 
@@ -711,12 +737,13 @@ pub(super) fn draw_remove_dialog(
         lines.push(Line::from(format!("Selected: {download_count} downloads")));
 
         for name in download_names {
-            lines.push(Line::from(format!("• {name}")));
+            lines.push(Line::from(format!("{} {name}", theme.symbols.bullet)));
         }
 
         if download_count > download_names.len() {
             lines.push(Line::from(format!(
-                "... and {} more",
+                "{} and {} more",
+                theme.symbols.ellipsis,
                 download_count - download_names.len()
             )));
         }
@@ -848,8 +875,13 @@ pub(super) fn draw_history_dialog(
         frame.render_widget(table, sections[0]);
     }
 
+    let footer = format!(
+        "{} or j/k: navigate  {}  r: refresh  {}  h/Esc: close",
+        theme.symbols.up_down, theme.symbols.separator, theme.symbols.separator
+    );
+
     frame.render_widget(
-        Paragraph::new("↑/↓ or j/k: navigate  ·  r: refresh  ·  h/Esc: close")
+        Paragraph::new(footer)
             .alignment(Alignment::Center)
             .style(Style::default().fg(theme.muted)),
         sections[1],
@@ -945,11 +977,19 @@ pub(super) fn draw_torrent_selection_dialog(
 
     let footer = match selection.action() {
         Some(super::TorrentSelectionAction::Applying) => {
-            "Applying file selection and starting download..."
+            String::from("Applying file selection and starting download...")
         }
-        Some(super::TorrentSelectionAction::Cancelling) => "Cancelling torrent...",
+        Some(super::TorrentSelectionAction::Cancelling) => String::from("Cancelling torrent..."),
         None => {
-            "↑/↓ or j/k: move  ·  Space: toggle  ·  a: select all  ·  n: deselect all  ·  Enter: start  ·  Esc: cancel"
+            format!(
+                "{} or j/k: move  {}  Space: toggle  {}  a: select all  {}  n: deselect all  {}  Enter: start  {}  Esc: cancel",
+                theme.symbols.up_down,
+                theme.symbols.separator,
+                theme.symbols.separator,
+                theme.symbols.separator,
+                theme.symbols.separator,
+                theme.symbols.separator,
+            )
         }
     };
 
@@ -1135,8 +1175,13 @@ pub(super) fn draw_download_files_dialog(
 
     frame.render_widget(table, sections[0]);
 
+    let footer = format!(
+        "{} or j/k: navigate  {}  f/Esc: close",
+        theme.symbols.up_down, theme.symbols.separator,
+    );
+
     frame.render_widget(
-        Paragraph::new("↑/↓ or j/k: navigate  ·  f/Esc: close")
+        Paragraph::new(footer)
             .alignment(Alignment::Center)
             .style(Style::default().fg(theme.muted)),
         sections[1],
@@ -1167,7 +1212,7 @@ mod directory_picker_scroll_tests {
                     .map(|index| ListItem::new(format!("Entry {index}")))
                     .collect();
 
-                let list = directory_picker_list(items, Style::default());
+                let list = directory_picker_list(items, Style::default(), "›");
 
                 frame.render_stateful_widget(list, frame.area(), &mut state);
             })
@@ -1228,7 +1273,7 @@ mod directory_picker_scroll_tests {
                     .map(|index| ListItem::new(format!("Entry {index}")))
                     .collect();
 
-                let list = directory_picker_list(items, Style::default());
+                let list = directory_picker_list(items, Style::default(), "›");
 
                 frame.render_stateful_widget(list, frame.area(), &mut state);
             })

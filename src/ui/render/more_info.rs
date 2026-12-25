@@ -19,7 +19,7 @@ use ratatui::{
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 // for truncating the name
-fn truncate_to_width(value: &str, max_width: usize) -> String {
+fn truncate_to_width(value: &str, max_width: usize, ellipsis: &str) -> String {
     if UnicodeWidthStr::width(value) <= max_width {
         return value.to_owned();
     }
@@ -28,7 +28,20 @@ fn truncate_to_width(value: &str, max_width: usize) -> String {
         return String::new();
     }
 
-    let target_width = max_width - 1;
+    let mut suffix = String::new();
+    let mut suffix_width = 0;
+
+    for character in ellipsis.chars() {
+        let character_width = UnicodeWidthChar::width(character).unwrap_or(0);
+        if suffix_width + character_width > max_width {
+            break;
+        }
+
+        suffix.push(character);
+        suffix_width += character_width;
+    }
+
+    let target_width = max_width - suffix_width;
     let mut result = String::new();
     let mut width = 0;
 
@@ -43,16 +56,17 @@ fn truncate_to_width(value: &str, max_width: usize) -> String {
         width += character_width;
     }
 
-    result.push('…');
+    result.push_str(&suffix);
     result
 }
 
-fn detail_line(label: &str, value: &str, content_width: usize) -> String {
+fn detail_line(label: &str, value: &str, content_width: usize, ellipsis: &str) -> String {
     format!(
         "{label}{}",
         truncate_to_width(
             value,
-            content_width.saturating_sub(UnicodeWidthStr::width(label))
+            content_width.saturating_sub(UnicodeWidthStr::width(label)),
+            ellipsis
         )
     )
 }
@@ -166,15 +180,21 @@ pub(super) fn draw(
                 .unwrap_or(path);
 
             let file_value = format!(
-                "{} · {} / {}",
+                "{} {} {} / {}",
                 displayed_path.display(),
+                theme.symbols.separator,
                 format_bytes(file.downloaded),
                 format_bytes(file.size)
             );
 
             let label = format!("File: {}/{}: ", file_index + 1, download.files.len());
 
-            details.push(Line::from(detail_line(&label, &file_value, content_width)));
+            details.push(Line::from(detail_line(
+                &label,
+                &file_value,
+                content_width,
+                theme.symbols.ellipsis,
+            )));
         }
 
         details.extend([
@@ -182,12 +202,14 @@ pub(super) fn draw(
                 "Destination: ",
                 download.directory.as_deref().unwrap_or("N/A"),
                 content_width,
+                theme.symbols.ellipsis,
             )),
             Line::from(Span::styled(
                 detail_line(
                     "Source URI: ",
                     download.source_url.as_deref().unwrap_or("N/A"),
                     content_width,
+                    theme.symbols.ellipsis,
                 ),
                 Style::default().fg(theme.ansi[ANSI_BLUE]),
             )),
@@ -198,7 +220,12 @@ pub(super) fn draw(
             .as_deref()
             .filter(|message| !message.trim().is_empty())
         {
-            details.push(Line::from(detail_line("Error: ", error, content_width)));
+            details.push(Line::from(detail_line(
+                "Error: ",
+                error,
+                content_width,
+                theme.symbols.ellipsis,
+            )));
         }
 
         frame.render_widget(
@@ -235,17 +262,17 @@ mod tests {
 
     #[test]
     fn keeps_text_that_fits() {
-        assert_eq!(truncate_to_width("ariawatch", 9), "ariawatch");
+        assert_eq!(truncate_to_width("ariawatch", 9, "…"), "ariawatch");
     }
 
     #[test]
     fn truncates_long_text_with_ellipsis() {
-        assert_eq!(truncate_to_width("abcdefgh", 4), "abc…");
+        assert_eq!(truncate_to_width("abcdefgh", 4, "…"), "abc…");
     }
 
     #[test]
     fn handles_wide_unicode_characters() {
-        let result = truncate_to_width("界abc", 4);
+        let result = truncate_to_width("界abc", 4, "…");
 
         assert_eq!(result, "界a…");
         assert_eq!(UnicodeWidthStr::width(result.as_str()), 4);
@@ -253,6 +280,16 @@ mod tests {
 
     #[test]
     fn handles_zero_width_limit() {
-        assert_eq!(truncate_to_width("ariawatch", 0), "");
+        assert_eq!(truncate_to_width("ariawatch", 0, "…"), "");
+    }
+
+    #[test]
+    fn truncates_using_ascii_ellipsis() {
+        assert_eq!(truncate_to_width("abcdefgh", 4, "..."), "a...");
+    }
+
+    #[test]
+    fn ascii_ellipsis_respects_small_widths() {
+        assert_eq!(truncate_to_width("abcdefgh", 2, "..."), "..");
     }
 }

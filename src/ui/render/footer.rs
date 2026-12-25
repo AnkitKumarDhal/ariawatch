@@ -36,6 +36,7 @@ fn build_footer_text(
     active_count: usize,
     width: u16,
     managed_mode: bool,
+    separator: &str,
 ) -> String {
     let active_label = format!("{active_count} active");
     let hint = shortcut_hint(width, managed_mode);
@@ -49,7 +50,7 @@ fn build_footer_text(
         .take(status_width)
         .collect::<String>();
 
-    format!(" {status} · {active_label} · {hint}")
+    format!(" {status} {separator} {active_label} {separator} {hint}")
 }
 
 pub(super) fn draw(
@@ -65,6 +66,7 @@ pub(super) fn draw(
         state.active_download_count(),
         area.width,
         managed_mode,
+        theme.symbols.separator,
     );
 
     let footer = Paragraph::new(Span::styled(footer_text, Style::default().fg(theme.muted))).block(
@@ -87,6 +89,7 @@ mod tests {
             3,
             80,
             true,
+            "·",
         );
 
         assert!(text.contains("Sp:mark"));

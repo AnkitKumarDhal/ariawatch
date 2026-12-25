@@ -151,9 +151,12 @@ fn download_row(
     let mark_indicator = if options.is_marked { "[x]" } else { "[ ]" };
 
     let name = if is_selected {
-        format!("▶ {mark_indicator} {download_name}")
+        format!(
+            "{} {mark_indicator} {download_name}",
+            theme.symbols.queue_cursor
+        )
     } else {
-        format!(" {mark_indicator} {download_name}")
+        format!("\u{2002}\u{2002}{mark_indicator} {download_name}")
     };
 
     let status_style = match download.status {
@@ -293,11 +296,16 @@ fn draw_download_table(
         }
 
         let selection_marker = if selected_in_group && collapsed {
-            "▶"
+            theme.symbols.queue_cursor
         } else {
             " "
         };
-        let collapse_marker = if collapsed { "▸" } else { "▾" };
+
+        let collapse_marker = if collapsed {
+            theme.symbols.group_collapsed
+        } else {
+            theme.symbols.group_expanded
+        };
 
         rows.push(group_header(
             format!(
@@ -356,18 +364,20 @@ fn draw_download_table(
         theme.border
     };
 
+    let separator = theme.symbols.separator;
+
     let marked_suffix = if state.marked_count() > 0 {
-        format!(" · {} marked", state.marked_count())
+        format!(" {separator} {} marked", state.marked_count())
     } else {
         String::new()
     };
 
-    let sort_suffix = format!(" · {}", state.sort_mode().label());
+    let sort_suffix = format!(" {separator} {}", state.sort_mode().label());
 
     let search_suffix = if state.search_query().is_empty() {
         String::new()
     } else {
-        format!(" · /{}", state.search_query())
+        format!(" {separator} /{}", state.search_query())
     };
 
     let table = Table::new(visible_rows, columns)
@@ -384,7 +394,7 @@ fn draw_download_table(
                     )
                 } else {
                     format!(
-                        " Downloads ({}/{} · {}){marked_suffix}{sort_suffix}{search_suffix}",
+                        " Downloads ({}/{} {separator} {}){marked_suffix}{sort_suffix}{search_suffix}",
                         downloads.len(),
                         state.download_count(),
                         state.filter().label(),

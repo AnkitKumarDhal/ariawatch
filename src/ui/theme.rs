@@ -19,6 +19,67 @@ pub(super) const ANSI_BRIGHT_MAGENTA: usize = 13;
 pub(super) const ANSI_BRIGHT_CYAN: usize = 14;
 pub(super) const ANSI_BRIGHT_WHITE: usize = 15;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Symbols {
+    pub(super) queue_cursor: &'static str,
+    pub(super) list_cursor: &'static str,
+    pub(super) group_collapsed: &'static str,
+    pub(super) group_expanded: &'static str,
+
+    pub(super) folder: &'static str,
+    pub(super) torrent: &'static str,
+    pub(super) file: &'static str,
+
+    pub(super) success: &'static str,
+    pub(super) failure: &'static str,
+    pub(super) bullet: &'static str,
+    pub(super) ellipsis: &'static str,
+
+    pub(super) separator: &'static str,
+    pub(super) up_down: &'static str,
+    pub(super) icon_gap: &'static str,
+}
+
+const UNICODE_SYMBOLS: Symbols = Symbols {
+    queue_cursor: "▶",
+    list_cursor: "›",
+    group_collapsed: "▸",
+    group_expanded: "▾",
+
+    folder: "󰉋",
+    torrent: "󰆧",
+    file: "󰈙",
+
+    success: "✓",
+    failure: "✕",
+    bullet: "•",
+    ellipsis: "…",
+
+    separator: "·",
+    up_down: "↑/↓",
+    icon_gap: "\u{2002}",
+};
+
+const ASCII_SYMBOLS: Symbols = Symbols {
+    queue_cursor: ">",
+    list_cursor: ">",
+    group_collapsed: "+",
+    group_expanded: "-",
+
+    folder: "[D]",
+    torrent: "[T]",
+    file: "[F]",
+
+    success: "OK",
+    failure: "X",
+    bullet: "*",
+    ellipsis: "...",
+
+    separator: "|",
+    up_down: "Up/Down",
+    icon_gap: " ",
+};
+
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Theme {
     pub(super) border: Color,
@@ -29,12 +90,19 @@ pub(super) struct Theme {
     pub(super) error: Color,
     pub(super) progress: Color,
     pub(super) ansi: [Color; 16],
+    pub(super) symbols: Symbols,
 }
 
 impl Theme {
     // inits the theme colors
     pub(super) fn from_config(config: &ThemeConfig) -> Self {
         let mut theme = preset_theme(config.preset);
+
+        theme.symbols = if config.ascii_fallback {
+            ASCII_SYMBOLS
+        } else {
+            UNICODE_SYMBOLS
+        };
 
         let overrides = [
             (ANSI_BLACK, config.colors.black.as_deref()),
@@ -242,6 +310,7 @@ fn preset_theme(preset: ThemePreset) -> Theme {
             error: Color::Indexed(1),
             progress: Color::Indexed(6),
             ansi,
+            symbols: UNICODE_SYMBOLS,
         },
         ThemePreset::CatppuccinMocha => Theme {
             border: Color::Rgb(108, 112, 134),
@@ -252,6 +321,7 @@ fn preset_theme(preset: ThemePreset) -> Theme {
             error: Color::Rgb(243, 139, 168),
             progress: Color::Rgb(148, 226, 213),
             ansi,
+            symbols: UNICODE_SYMBOLS,
         },
         ThemePreset::TokyoNightDark => Theme {
             border: Color::Rgb(86, 95, 137),
@@ -262,6 +332,7 @@ fn preset_theme(preset: ThemePreset) -> Theme {
             error: Color::Rgb(247, 118, 142),
             progress: Color::Rgb(122, 162, 247),
             ansi,
+            symbols: UNICODE_SYMBOLS,
         },
         ThemePreset::Everforest => Theme {
             border: Color::Rgb(122, 132, 120),
@@ -272,6 +343,7 @@ fn preset_theme(preset: ThemePreset) -> Theme {
             error: Color::Rgb(230, 126, 128),
             progress: Color::Rgb(127, 187, 179),
             ansi,
+            symbols: UNICODE_SYMBOLS,
         },
         ThemePreset::Dracula => Theme {
             border: Color::Rgb(98, 114, 164),
@@ -282,6 +354,7 @@ fn preset_theme(preset: ThemePreset) -> Theme {
             error: Color::Rgb(255, 85, 85),
             progress: Color::Rgb(139, 233, 253),
             ansi,
+            symbols: UNICODE_SYMBOLS,
         },
         ThemePreset::GruvboxDark => Theme {
             border: Color::Rgb(146, 131, 116),
@@ -292,6 +365,7 @@ fn preset_theme(preset: ThemePreset) -> Theme {
             error: Color::Rgb(251, 73, 52),
             progress: Color::Rgb(131, 165, 152),
             ansi,
+            symbols: UNICODE_SYMBOLS,
         },
         ThemePreset::RosePine => Theme {
             border: Color::Rgb(110, 106, 134),
@@ -302,6 +376,7 @@ fn preset_theme(preset: ThemePreset) -> Theme {
             error: Color::Rgb(235, 111, 146),
             progress: Color::Rgb(156, 207, 216),
             ansi,
+            symbols: UNICODE_SYMBOLS,
         },
     }
 }
@@ -482,5 +557,54 @@ mod tests {
             .add_modifier(Modifier::BOLD);
 
         assert_eq!(theme.selected_style(), expected);
+    }
+
+    #[test]
+    fn ascii_fallback_uses_ascii_symbols() {
+        let config = ThemeConfig {
+            ascii_fallback: true,
+            ..ThemeConfig::default()
+        };
+
+        let symbols = Theme::from_config(&config).symbols;
+
+        let all_symbols = [
+            symbols.queue_cursor,
+            symbols.list_cursor,
+            symbols.group_collapsed,
+            symbols.group_expanded,
+            symbols.folder,
+            symbols.torrent,
+            symbols.file,
+            symbols.success,
+            symbols.failure,
+            symbols.bullet,
+            symbols.ellipsis,
+            symbols.separator,
+            symbols.up_down,
+            symbols.icon_gap,
+        ];
+
+        assert!(
+            all_symbols.iter().all(|symbol| symbol.is_ascii()),
+            "ASCII fallback contains a non-ASCII symbol"
+        );
+
+        assert_eq!(symbols.folder, "[D]");
+        assert_eq!(symbols.torrent, "[T]");
+        assert_eq!(symbols.file, "[F]");
+        assert_eq!(symbols.group_collapsed, "+");
+        assert_eq!(symbols.group_expanded, "-");
+    }
+
+    #[test]
+    fn unicode_symbols_remain_the_default() {
+        let symbols = Theme::from_config(&ThemeConfig::default()).symbols;
+
+        assert_eq!(symbols.queue_cursor, "▶");
+        assert_eq!(symbols.list_cursor, "›");
+        assert_eq!(symbols.group_collapsed, "▸");
+        assert_eq!(symbols.group_expanded, "▾");
+        assert_eq!(symbols.folder, "󰉋");
     }
 }

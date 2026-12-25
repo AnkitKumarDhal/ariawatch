@@ -3,6 +3,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use crate::ui::theme::Symbols;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum PickerMode {
     Source,
@@ -51,18 +53,18 @@ impl PickerEntry {
             .unwrap_or_else(|| self.path.display().to_string())
     }
 
-    pub(super) fn icon(&self) -> &'static str {
+    pub(super) fn icon(&self, symbols: &Symbols) -> &'static str {
         if self.is_directory() {
-            "󰉋"
+            symbols.folder
         } else if self
             .path
             .extension()
             .and_then(|extension| extension.to_str())
             .is_some_and(|extension| extension.eq_ignore_ascii_case("torrent"))
         {
-            "󰆧"
+            symbols.torrent
         } else {
-            "󰈙"
+            symbols.file
         }
     }
 }
