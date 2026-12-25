@@ -118,6 +118,14 @@ struct DownloadRowOptions<'a> {
     is_marked: bool,
 }
 
+fn row_selection_prefix(theme: &Theme, is_selected: bool) -> String {
+    if is_selected {
+        format!("{} ", theme.symbols.queue_cursor)
+    } else {
+        theme.symbols.icon_gap.repeat(2)
+    }
+}
+
 fn download_row(
     download: &Download,
     options: DownloadRowOptions<'_>,
@@ -150,14 +158,10 @@ fn download_row(
 
     let mark_indicator = if options.is_marked { "[x]" } else { "[ ]" };
 
-    let name = if is_selected {
-        format!(
-            "{} {mark_indicator} {download_name}",
-            theme.symbols.queue_cursor
-        )
-    } else {
-        format!("\u{2002}\u{2002}{mark_indicator} {download_name}")
-    };
+    let name = format!(
+        "{}{mark_indicator} {download_name}",
+        row_selection_prefix(theme, is_selected)
+    );
 
     let status_style = match download.status {
         Status::Active => Style::default().fg(theme.success),
@@ -413,7 +417,12 @@ fn draw_download_table(
 #[cfg(test)]
 mod tests {
     use super::column_constraints;
-    use crate::{app_state::QueueGroup, domain::status::Status};
+    use crate::{
+        app_state::QueueGroup,
+        config::ThemeConfig,
+        domain::status::Status,
+        ui::{Theme, render::download_table::row_selection_prefix},
+    };
 
     #[test]
     fn active_and_seeding_share_the_active_queue_group() {
@@ -471,5 +480,19 @@ mod tests {
     fn minimal_terminal_keeps_two_columns() {
         assert_eq!(column_constraints(59).len(), 2);
         assert_eq!(column_constraints(40).len(), 2);
+    }
+
+    #[test]
+    fn ascii_fallback_uses_ascii_spacing_for_unselected_rows() {
+        let config = ThemeConfig {
+            ascii_fallback: true,
+            ..ThemeConfig::default()
+        };
+
+        let theme = Theme::from_config(&config);
+        let prefix = row_selection_prefix(&theme, false);
+
+        assert_eq!(prefix, "  ");
+        assert!(prefix.is_ascii());
     }
 }
