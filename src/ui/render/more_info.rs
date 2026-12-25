@@ -251,6 +251,7 @@ pub(super) fn draw(
             selected_file_index,
             theme,
         );
+        return;
     }
 
     let details_sections = Layout::default()
