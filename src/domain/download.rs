@@ -61,6 +61,10 @@ impl Download {
         let percent = (self.downloaded as f64 / self.size as f64) * 100.0;
         Some(percent.min(100.0))
     }
+
+    pub fn is_multi_file(&self) -> bool {
+        self.files.len() > 1
+    }
 }
 
 // These f**king tests <~3
@@ -142,5 +146,30 @@ mod tests {
         let download = make_download(100, 0);
 
         assert_eq!(download.estimated_remaining_seconds(), None);
+    }
+
+    #[test]
+    fn identifies_multi_file_downloads() {
+        use crate::domain::download::DownloadFile;
+
+        let mut download = make_download(1000, 0);
+
+        assert!(!download.is_multi_file());
+
+        download.files.push(DownloadFile {
+            path: String::from("first.txt"),
+            size: 500,
+            downloaded: 0,
+        });
+
+        assert!(!download.is_multi_file());
+
+        download.files.push(DownloadFile {
+            path: String::from("second.txt"),
+            size: 500,
+            downloaded: 0,
+        });
+
+        assert!(download.is_multi_file());
     }
 }

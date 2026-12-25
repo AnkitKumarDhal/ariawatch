@@ -1,8 +1,10 @@
 // this file manages the history in an SQLite database,,, i couldn't really think of a way to store
 // the actual download history, so i looked into how other DMs do the same, and they also use SQLite
-use crate::domain::download::Download;
+use crate::domain::{batch::BatchGroup, download::Download};
 use rusqlite::{Connection, OptionalExtension, params};
 use std::{collections::HashSet, fs, path::Path, time::Duration};
+
+const HISTORY_SCHEMA_VERSION: i64 = 1;
 
 #[derive(Debug, Clone)]
 pub struct HistoryEntry {
@@ -97,6 +99,10 @@ impl HistoryStore {
             .busy_timeout(Duration::from_secs(2))
             .map_err(|error| format!("Could not configure history database timeout: {error}"))?;
 
+        connection
+            .pragma_update(None, "foreign_keys", "ON")
+            .map_err(|error| format!("Could not enable history database foreign keys: {error}"))?;
+
         connection.execute_batch("
             CREATE TABLE IF NOT EXISTS download_history (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -118,7 +124,223 @@ impl HistoryStore {
             CREATE INDEX IF NOT EXISTS idx_download_history_last_seen ON download_history(last_seen_at DESC, id DESC);
         ").map_err(|error| format!("Could not initialize history schema: {error}"))?;
 
+        let schema_version: i64 = connection
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .map_err(|error| format!("Could not read history schema version: {error}"))?;
+
+        if schema_version > HISTORY_SCHEMA_VERSION {
+            return Err(format!(
+                "History database schema version {schema_version} is newer than the supported vesion {HISTORY_SCHEMA_VERSION}"
+            ));
+        }
+
+        if schema_version == 0 {
+            connection
+                .execute_batch(
+                    "
+                    BEGIN IMMEDIATE;
+
+                    CREATE TABLE IF NOT EXISTS batch_groups (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        name TEXT NOT NULL CHECK (length(trim(name)) > 0),
+                        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                        removed_at TEXT
+                    );
+
+                    CREATE TABLE IF NOT EXISTS batch_group_members (
+                        batch_id INTEGER NOT NULL,
+                        gid TEXT NOT NULL UNIQUE,
+                        position INTEGER NOT NULL CHECK (position >= 0),
+
+                        PRIMARY KEY (batch_id, gid),
+                        UNIQUE (batch_id, position),
+
+                        FOREIGN KEY (batch_id)
+                            REFERENCES batch_groups(id)
+                            ON DELETE CASCADE
+                    );
+
+                    CREATE INDEX IF NOT EXISTS idx_batch_groups_created_at
+                        ON batch_groups(created_at DESC, id DESC);
+
+                    PRAGMA user_version = 1;
+
+                    COMMIT;
+                    ",
+                )
+                .map_err(|error| {
+                    format!("Could not migrate history database to schema version 1: {error}")
+                })?;
+        }
+
         Ok(Self { connection })
+    }
+
+    pub fn create_batch_group(&mut self, name: &str, child_gids: &[String]) -> Result<i64, String> {
+        let name = name.trim();
+
+        if name.is_empty() {
+            return Err(String::from("Batch group name cannot be empty"));
+        }
+
+        if child_gids.is_empty() {
+            return Err(String::from(
+                "A batch group must contain at least one download",
+            ));
+        }
+
+        let mut unique_gids = HashSet::with_capacity(child_gids.len());
+
+        for gid in child_gids {
+            if gid.trim().is_empty() {
+                return Err(String::from("Batch group contains an empty download GID"));
+            }
+
+            if !unique_gids.insert(gid.as_str()) {
+                return Err(format!(
+                    "Batch group contains duplicate download GID: {gid}"
+                ));
+            }
+        }
+
+        let transaction = self
+            .connection
+            .transaction()
+            .map_err(|error| format!("Could not start batch-group transaction: {error}"))?;
+
+        transaction
+            .execute("INSERT INTO batch_groups (name) VALUES (?1)", params![name])
+            .map_err(|error| format!("Could not create batch group: {error}"))?;
+
+        let batch_id = transaction.last_insert_rowid();
+
+        {
+            let mut statement = transaction
+                .prepare(
+                    "
+                    INSERT INTO batch_group_members (
+                        batch_id,
+                        gid,
+                        position
+                    )
+                    VALUES (?1, ?2, ?3)
+                    ",
+                )
+                .map_err(|error| {
+                    format!("Could not prepare batch membership insertion: {error}")
+                })?;
+
+            for (index, gid) in child_gids.iter().enumerate() {
+                let position = i64::try_from(index)
+                    .map_err(|_| String::from("Batch contains too many downloads"))?;
+
+                statement
+                    .execute(params![batch_id, gid, position])
+                    .map_err(|error| {
+                        format!("Could not add download {gid} to batch group: {error}")
+                    })?;
+            }
+        }
+
+        transaction
+            .commit()
+            .map_err(|error| format!("Could not commit batch-group transaction: {error}"))?;
+
+        Ok(batch_id)
+    }
+
+    pub fn list_batch_groups(&self) -> Result<Vec<BatchGroup>, String> {
+        let mut statement = self
+            .connection
+            .prepare(
+                "
+                SELECT
+                    bg.id,
+                    bg.name,
+                    bg.created_at,
+                    bg.removed_at,
+                    member.gid
+                FROM batch_groups AS bg
+                LEFT JOIN batch_group_members AS member
+                    ON member.batch_id = bg.id
+                ORDER BY
+                    bg.created_at DESC,
+                    bg.id DESC,
+                    member.position ASC
+                ",
+            )
+            .map_err(|error| format!("Could not prepare batch-group query: {error}"))?;
+
+        let rows = statement
+            .query_map([], |row| {
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, Option<String>>(3)?,
+                    row.get::<_, Option<String>>(4)?,
+                ))
+            })
+            .map_err(|error| format!("Could not query batch groups: {error}"))?;
+
+        let mut groups: Vec<BatchGroup> = Vec::new();
+
+        for row in rows {
+            let (id, name, created_at, removed_at, gid) =
+                row.map_err(|error| format!("Could not read batch-group record: {error}"))?;
+
+            if groups.last().map(|group| group.id) != Some(id) {
+                groups.push(BatchGroup {
+                    id,
+                    name,
+                    created_at,
+                    removed_at,
+                    child_gids: Vec::new(),
+                });
+            }
+
+            if let Some(gid) = gid
+                && let Some(group) = groups.last_mut()
+            {
+                group.child_gids.push(gid);
+            }
+        }
+
+        Ok(groups)
+    }
+
+    pub fn mark_batch_group_removed(&mut self, batch_id: i64) -> Result<(), String> {
+        let changed = self
+            .connection
+            .execute(
+                "
+            UPDATE batch_groups
+            SET removed_at = CURRENT_TIMESTAMP
+            WHERE id = ?1
+                AND removed_at IS NULL
+            ",
+                params![batch_id],
+            )
+            .map_err(|error| format!("Could not mark batch group as removed: {error}"))?;
+
+        if changed > 0 {
+            return Ok(());
+        }
+
+        let exists: bool = self
+            .connection
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM batch_groups WHERE id = ?1)",
+                params![batch_id],
+                |row| row.get(0),
+            )
+            .map_err(|error| format!("Could not check batch-group existence: {error}"))?;
+
+        if exists {
+            Ok(())
+        } else {
+            Err(format!("Batch group {batch_id} does not exist"))
+        }
     }
 
     // inserts / adds new history records
@@ -194,7 +416,9 @@ impl HistoryStore {
             .collect();
 
         let candidates = {
-            let mut statement = self.connection.prepare("SELECT gid FROM download_history WHERE status IN ('Downloading', 'Seeding', 'Queued', 'Paused')").map_err(|error| {format!("Could not prepare for history reconcilation: {error}")})?;
+            let mut statement = self.connection
+                .prepare("SELECT gid FROM download_history WHERE status IN ('Downloading', 'Seeding', 'Queued', 'Paused')")
+                .map_err(|error| {format!("Could not prepare for history reconcilation: {error}")})?;
 
             let rows = statement
                 .query_map([], |row| row.get::<_, String>(0))
@@ -534,5 +758,94 @@ mod tests {
         let history = store();
 
         assert_eq!(history.first_seen_at("missing-gid").unwrap(), None);
+    }
+
+    #[test]
+    fn creates_and_loads_batch_group_with_child_order() {
+        let mut history = store();
+
+        let child_gids = vec![
+            String::from("first-gid"),
+            String::from("second-gid"),
+            String::from("third-gid"),
+        ];
+
+        let batch_id = history
+            .create_batch_group("video-parts", &child_gids)
+            .unwrap();
+
+        let groups = history.list_batch_groups().unwrap();
+
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].id, batch_id);
+        assert_eq!(groups[0].name, "video-parts");
+        assert_eq!(groups[0].child_gids, child_gids);
+        assert!(!groups[0].created_at.is_empty());
+        assert!(!groups[0].is_removed());
+    }
+
+    #[test]
+    fn rejects_empty_batch_groups() {
+        let mut history = store();
+
+        let error = history.create_batch_group("empty-batch", &[]).unwrap_err();
+
+        assert!(error.contains("at least one download"));
+    }
+
+    #[test]
+    fn rejects_duplicate_children_inside_a_batch() {
+        let mut history = store();
+
+        let gids = vec![String::from("same-gid"), String::from("same-gid")];
+
+        let error = history
+            .create_batch_group("duplicate-batch", &gids)
+            .unwrap_err();
+
+        assert!(error.contains("duplicate download GID"));
+
+        assert!(history.list_batch_groups().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_download_cannot_belong_to_two_batch_groups() {
+        let mut history = store();
+
+        let gids = vec![String::from("shared-gid")];
+
+        history.create_batch_group("first-batch", &gids).unwrap();
+
+        assert!(history.create_batch_group("second-batch", &gids).is_err());
+
+        let groups = history.list_batch_groups().unwrap();
+
+        // The failed transaction must not leave behind an empty parent.
+        assert_eq!(groups.len(), 1);
+    }
+
+    #[test]
+    fn removing_batch_group_preserves_membership_and_download_history() {
+        let mut history = store();
+
+        history
+            .record_downloads(&[download("file.zip", Status::Active, 100)])
+            .unwrap();
+
+        let gids = vec![String::from("0123456789abcdef")];
+
+        let batch_id = history.create_batch_group("test-batch", &gids).unwrap();
+
+        history.mark_batch_group_removed(batch_id).unwrap();
+
+        let groups = history.list_batch_groups().unwrap();
+
+        assert_eq!(groups.len(), 1);
+        assert!(groups[0].is_removed());
+        assert_eq!(groups[0].child_gids, gids);
+
+        let entries = history.list_recent(10).unwrap();
+
+        assert_eq!(entries.len(), 1);
     }
 }
