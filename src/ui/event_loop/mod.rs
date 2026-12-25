@@ -366,7 +366,7 @@ pub(super) fn run(
                         let focused_field = form.focused_field();
                         let source_focused = focused_field == 0;
 
-                        if focused_field == 4 {
+                        if focused_field == 5 {
                             form.mark_output_filename_edited();
                         }
 

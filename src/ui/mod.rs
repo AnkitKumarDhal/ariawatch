@@ -26,7 +26,7 @@ use ratatui::{
     backend::CrosstermBackend,
     style::{Modifier, Style},
 };
-use ratatui_textarea::TextArea;
+use ratatui_textarea::{CursorMove, TextArea};
 use source_preview::{LinkCheckResult, SourcePreview, SourcePreviewState};
 use std::{
     io,
@@ -204,7 +204,25 @@ impl AddDownloadForm {
             (self.active_field + 1) % 6
         };
 
+        self.prepare_focus_field();
         self.update_cursor_styles();
+    }
+
+    fn prepare_focus_field(&mut self) {
+        match self.active_field {
+            // keep the cursor at the end of the existing desitination value
+            1 => self.destination.move_cursor(CursorMove::End),
+
+            // replace the values in the max download limit, max connections and split boxes
+            2 => self.max_download_limit.select_all(),
+            3 => self.max_connections_per_server.select_all(),
+            4 => self.split.select_all(),
+
+            // keep the cursor after the suggestd/custom file name value
+            5 => self.output_filename.move_cursor(CursorMove::End),
+
+            _ => {}
+        }
     }
 
     pub(super) fn set_destination(&mut self, directory: &str) {
@@ -1019,5 +1037,57 @@ mod add_download_form_tests {
                 .unwrap_err()
                 .contains("null character")
         );
+    }
+
+    #[test]
+    fn selects_numeric_values_when_the_fields_receive_focus() {
+        let mut form = AddDownloadForm::new(DownloadDefaults::default());
+
+        // Source -> Destination -> Max download speed.
+        form.cycle_focus(false);
+        form.cycle_focus(false);
+        assert!(form.max_download_limit.is_selecting());
+        form.active_input_mut().insert_str("2M");
+        assert_eq!(form.max_download_limit(), "2M");
+
+        // Connections/server.
+        form.cycle_focus(false);
+        assert!(form.max_connections_per_server.is_selecting());
+        form.active_input_mut().insert_str("8");
+        assert_eq!(form.max_connections_per_server(), "8");
+
+        // Split.
+        form.cycle_focus(false);
+        assert!(form.split.is_selecting());
+        form.active_input_mut().insert_str("16");
+        assert_eq!(form.split(), "16");
+    }
+
+    #[test]
+    fn destination_and_filename_cursors_start_at_the_end() {
+        let mut form = AddDownloadForm::new(DownloadDefaults::default());
+        let destination = form.destination().to_owned();
+
+        // Focus Destination.
+        form.cycle_focus(false);
+        assert_eq!(form.destination.cursor(), (0, destination.chars().count()));
+        form.active_input_mut().insert_str("/Extra");
+        assert_eq!(form.destination(), format!("{destination}/Extra"));
+
+        // Prepare a suggested filename.
+        form.set_suggested_filename(Some("archive.zip"));
+
+        // Move from Destination to Custom filename.
+        for _ in 0..4 {
+            form.cycle_focus(false);
+        }
+
+        assert_eq!(form.focused_field(), 5);
+        assert_eq!(
+            form.output_filename.cursor(),
+            (0, "archive.zip".chars().count())
+        );
+        form.active_input_mut().insert_str("-edited");
+        assert_eq!(form.output_filename(), "archive.zip-edited");
     }
 }
