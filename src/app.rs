@@ -72,6 +72,15 @@ pub fn run(config: RuntimeConfig) -> Result<(), String> {
 
     let mut state = AppState::new();
 
+    let batch_groups = history.list_batch_groups()?;
+    state.replace_batch_groups(batch_groups);
+
+    logging::info(&format!(
+        "Restored {} batch group(s), {} active",
+        state.batch_groups().len(),
+        state.active_batch_groups().count()
+    ));
+
     for download in snapshot.downloads {
         if let Err(error) = state.add_download(download) {
             logging::warn(&format!("Could not track download: {error}"));

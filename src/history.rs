@@ -848,4 +848,108 @@ mod tests {
 
         assert_eq!(entries.len(), 1);
     }
+
+    #[test]
+    fn migrates_existing_history_and_restores_batch_groups_after_reopening() {
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        let unique_id = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+
+        let directory = std::env::temp_dir().join(format!(
+            "ariawatch-history-migration-{}-{unique_id}",
+            std::process::id()
+        ));
+
+        std::fs::create_dir_all(&directory).unwrap();
+
+        let database_path = directory.join("history.sqlite3");
+
+        // Simulate a database created by the previous schema.
+        {
+            let legacy = Connection::open(&database_path).unwrap();
+
+            legacy
+                .execute_batch(
+                    "
+                CREATE TABLE download_history (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    gid TEXT NOT NULL UNIQUE,
+                    name TEXT NOT NULL,
+                    size_bytes INTEGER NOT NULL CHECK (size_bytes >= 0),
+                    downloaded_bytes INTEGER NOT NULL CHECK (downloaded_bytes >= 0),
+                    speed_bytes_per_second INTEGER NOT NULL CHECK (speed_bytes_per_second >= 0),
+                    status TEXT NOT NULL,
+                    directory TEXT,
+                    source_url TEXT,
+                    error_message TEXT,
+                    deleted_files INTEGER NOT NULL DEFAULT 0,
+                    failed_file_deletions INTEGER NOT NULL DEFAULT 0,
+                    first_seen_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    last_seen_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+
+                CREATE INDEX idx_download_history_last_seen
+                    ON download_history(last_seen_at DESC, id DESC);
+
+                INSERT INTO download_history (
+                    gid,
+                    name,
+                    size_bytes,
+                    downloaded_bytes,
+                    speed_bytes_per_second,
+                    status
+                )
+                VALUES (
+                    'legacy-gid',
+                    'legacy-file.zip',
+                    1000,
+                    500,
+                    100,
+                    'Completed'
+                );
+                ",
+                )
+                .unwrap();
+        }
+
+        let child_gids = vec![String::from("first-gid"), String::from("second-gid")];
+
+        let batch_id;
+
+        // Open the legacy database, migrate it, and create a batch.
+        {
+            let mut history = HistoryStore::open(&database_path).unwrap();
+
+            let entries = history.list_recent(10).unwrap();
+            assert_eq!(entries.len(), 1);
+            assert_eq!(entries[0].name, "legacy-file.zip");
+
+            batch_id = history
+                .create_batch_group("video-parts", &child_gids)
+                .unwrap();
+
+            history.mark_batch_group_removed(batch_id).unwrap();
+        }
+
+        // Reopen the actual database and verify both kinds of data survived.
+        {
+            let history = HistoryStore::open(&database_path).unwrap();
+
+            let entries = history.list_recent(10).unwrap();
+            assert_eq!(entries.len(), 1);
+            assert_eq!(entries[0].name, "legacy-file.zip");
+
+            let groups = history.list_batch_groups().unwrap();
+
+            assert_eq!(groups.len(), 1);
+            assert_eq!(groups[0].id, batch_id);
+            assert_eq!(groups[0].child_gids, child_gids);
+            assert!(groups[0].is_removed());
+        }
+
+        std::fs::remove_dir_all(&directory).unwrap();
+    }
 }

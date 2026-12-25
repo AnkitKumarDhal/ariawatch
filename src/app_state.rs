@@ -1,5 +1,5 @@
 // Manages download state for the application
-use crate::domain::{download::Download, status::Status};
+use crate::domain::{batch::BatchGroup, download::Download, status::Status};
 use std::{
     cmp::Ordering,
     collections::{HashMap, HashSet},
@@ -151,6 +151,7 @@ impl QueueSortMode {
 // In-memory collection of downloads, tracked by AriaWatch
 pub struct AppState {
     downloads: Vec<Download>,
+    batch_groups: Vec<BatchGroup>,
     selected_gid: Option<String>,
     removed_gids: HashSet<String>,
     first_seen_at: HashMap<String, String>,
@@ -165,6 +166,7 @@ impl AppState {
     pub fn new() -> Self {
         Self {
             downloads: Vec::new(),
+            batch_groups: Vec::new(),
             selected_gid: None,
             removed_gids: HashSet::new(),
             first_seen_at: HashMap::new(),
@@ -174,6 +176,18 @@ impl AppState {
             search_query: String::new(),
             sort_mode: QueueSortMode::default(),
         }
+    }
+
+    pub fn replace_batch_groups(&mut self, batch_groups: Vec<BatchGroup>) {
+        self.batch_groups = batch_groups;
+    }
+
+    pub fn batch_groups(&self) -> &[BatchGroup] {
+        &self.batch_groups
+    }
+
+    pub fn active_batch_groups(&self) -> impl Iterator<Item = &BatchGroup> {
+        self.batch_groups.iter().filter(|group| !group.is_removed())
     }
 
     fn selected_gid(&self) -> Option<&str> {
@@ -1547,5 +1561,59 @@ mod tests {
         assert_eq!(state.search_query(), "alpha");
         assert_eq!(state.sort_mode(), QueueSortMode::AddedOldest);
         assert_eq!(state.filtered_downloads().count(), 1);
+    }
+
+    #[test]
+    fn batch_membership_survives_download_snapshot_replacement() {
+        let mut state = AppState::new();
+
+        state.replace_batch_groups(vec![BatchGroup {
+            id: 1,
+            name: String::from("video-parts"),
+            created_at: String::from("2026-12-25 12:00:00"),
+            removed_at: None,
+            child_gids: vec![String::from("first-gid"), String::from("second-gid")],
+        }]);
+
+        state
+            .replace_downloads(vec![make_download("first-gid", "part-1.mkv")])
+            .unwrap();
+
+        assert_eq!(state.batch_groups().len(), 1);
+        assert_eq!(
+            state.batch_groups()[0].child_gids,
+            vec![String::from("first-gid"), String::from("second-gid"),]
+        );
+    }
+
+    #[test]
+    fn removed_batch_groups_remain_available_but_are_not_active() {
+        let mut state = AppState::new();
+
+        state.replace_batch_groups(vec![
+            BatchGroup {
+                id: 1,
+                name: String::from("active-batch"),
+                created_at: String::from("2026-12-25 12:00:00"),
+                removed_at: None,
+                child_gids: vec![String::from("active-gid")],
+            },
+            BatchGroup {
+                id: 2,
+                name: String::from("removed-batch"),
+                created_at: String::from("2026-12-25 11:00:00"),
+                removed_at: Some(String::from("2026-12-25 13:00:00")),
+                child_gids: vec![String::from("removed-gid")],
+            },
+        ]);
+
+        assert_eq!(state.batch_groups().len(), 2);
+        assert_eq!(
+            state
+                .active_batch_groups()
+                .map(|group| group.id)
+                .collect::<Vec<_>>(),
+            vec![1]
+        );
     }
 }
