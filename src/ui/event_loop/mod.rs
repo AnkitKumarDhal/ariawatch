@@ -219,7 +219,58 @@ pub(super) fn run(
                     failed,
                     batch_name,
                     child_gids,
+                    snapshot,
                 } => {
+                    let (queue_refreshed, snapshot_complete) = match snapshot {
+                        Ok(snapshot) => {
+                            let snapshot_complete = snapshot.is_complete;
+                            let downloads = snapshot
+                                .downloads
+                                .into_iter()
+                                .filter(|download| !state.is_removed_gid(&download.gid))
+                                .collect::<Vec<_>>();
+
+                            let history_update = if snapshot_complete {
+                                history.reconcile_snapshot(&downloads)
+                            } else {
+                                history.record_downloads(&downloads).map(|()| 0)
+                            };
+
+                            if let Err(error) = &history_update {
+                                logging::error(&format!(
+                                    "Could not update history after link-file import: {error}"
+                                ));
+                            }
+
+                            if !snapshot_complete {
+                                logging::warn(
+                                    "Aria2 returned an incomplete snapshot after link-file import",
+                                );
+                            }
+
+                            match state.replace_downloads(downloads) {
+                                Ok(()) => {
+                                    sync_first_seen_dates(state, history);
+                                    (true, snapshot_complete)
+                                }
+
+                                Err(error) => {
+                                    logging::error(&format!(
+                                        "Could not replace queue after link-file import: {error}"
+                                    ));
+                                    (false, snapshot_complete)
+                                }
+                            }
+                        }
+
+                        Err(error) => {
+                            logging::error(&format!(
+                                "Could not refresh queue after link-file import: {error}"
+                            ));
+                            (false, false)
+                        }
+                    };
+
                     let mut batch_saved = false;
 
                     if let Some(name) = batch_name.as_deref()
@@ -264,6 +315,16 @@ pub(super) fn run(
                         } else {
                             message.push_str("; batch grouping failed (see logs)");
                         }
+                    }
+
+                    if queue_refreshed {
+                        if snapshot_complete {
+                            message.push_str("; queue synchronized");
+                        } else {
+                            message.push_str("; queue refreshed (incomplete snapshot)");
+                        }
+                    } else {
+                        message.push_str("; queue refresh failed (see logs)");
                     }
 
                     ui.status_message = message;

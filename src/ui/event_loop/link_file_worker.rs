@@ -1,4 +1,8 @@
-use crate::{aria2::DownloadOptions, backend::DownloadBackend, logging};
+use crate::{
+    aria2::DownloadOptions,
+    backend::{DownloadBackend, DownloadSnapshot},
+    logging,
+};
 use std::{
     sync::{
         Arc,
@@ -22,6 +26,7 @@ pub(super) enum LinkFileWorkerEvent {
         failed: usize,
         batch_name: Option<String>,
         child_gids: Vec<String>,
+        snapshot: Result<DownloadSnapshot, String>,
     },
 }
 
@@ -57,12 +62,15 @@ impl LinkFileWorker {
                                 backend.add_uri_with_options(uri, &options)
                             });
 
+                            let snapshot = backend.fetch_snapshot();
+
                             LinkFileWorkerEvent::Imported {
                                 total: report.total,
                                 added: report.added,
                                 failed: report.failed,
                                 batch_name,
                                 child_gids: report.child_gids,
+                                snapshot,
                             }
                         }
                     };
