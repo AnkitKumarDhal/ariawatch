@@ -323,6 +323,21 @@ fn draw_download_table(
             continue;
         };
 
+        let aggregate = group.aggregate(state.downloads());
+
+        let progress = aggregate
+            .percentage_downloaded()
+            .map(|percentage| format!("{percentage:.1}%"))
+            .unwrap_or_else(|| String::from("N/A"));
+
+        let aggregate_summary = format!(
+            "{} / {} ({progress}) | DL {}/s | UL {}/s",
+            format_bytes(aggregate.downloaded),
+            format_bytes(aggregate.size),
+            format_bytes(aggregate.download_speed),
+            format_bytes(aggregate.upload_speed)
+        );
+
         let selected_in_batch = selected_gid
             .is_some_and(|gid| group.child_gids.iter().any(|child_gid| child_gid == gid));
 
@@ -340,7 +355,7 @@ fn draw_download_table(
 
         rows.push(group_header(
             format!(
-                "  {} Batch: {} ({}/{})",
+                "  {} Batch: {} ({}/{}) | {aggregate_summary}",
                 theme.symbols.group_expanded,
                 group.name,
                 children.len(),
