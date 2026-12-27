@@ -406,6 +406,18 @@ impl AddDownloadForm {
 
         Ok(append_remote_path(&base_directory, &folder_name))
     }
+
+    pub(super) fn batch_name(&self) -> String {
+        let normalized_source = self.normalized_source().unwrap_or_default();
+        let source_path = Path::new(&normalized_source);
+
+        let name = source_path
+            .file_stem()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| String::from("link-file-import"));
+
+        safe_batch_directory_name(&name)
+    }
 }
 
 // identifies the kind of torrent is currently being prepped

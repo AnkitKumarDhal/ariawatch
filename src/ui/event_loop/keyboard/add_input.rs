@@ -210,6 +210,16 @@ pub(super) fn handle(
                 }
             };
 
+            let batch_name = if is_link_file
+                && validated_links
+                    .as_ref()
+                    .is_some_and(|links| links.len() > 1)
+            {
+                Some(form.batch_name())
+            } else {
+                None
+            };
+
             ui.add_input = None;
 
             if is_magnet {
@@ -233,7 +243,7 @@ pub(super) fn handle(
             } else if is_link_file {
                 let links = validated_links.unwrap_or_default();
 
-                match link_file_worker.import_links(links, options) {
+                match link_file_worker.import_links(links, options, batch_name) {
                     Ok(()) => {
                         ui.status_message = String::from("Importing verified links...");
                     }

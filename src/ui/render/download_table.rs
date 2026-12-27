@@ -1,8 +1,8 @@
-use std::time::SystemTime;
+use std::{collections::HashSet, time::SystemTime};
 
 use crate::{
     app_state::{AppState, QueueFilter, QueueGroup},
-    domain::{download::Download, status::Status},
+    domain::{batch::BatchGroup, download::Download, status::Status},
     ui::{
         Theme,
         formatting::{format_bytes, format_relative_time},
@@ -116,6 +116,7 @@ struct DownloadRowOptions<'a> {
     show_speed: bool,
     show_remaining: bool,
     is_marked: bool,
+    is_batch_child: bool,
 }
 
 fn row_selection_prefix(theme: &Theme, is_selected: bool) -> String {
@@ -150,16 +151,17 @@ fn download_row(
     let remaining = format_bytes(download.remaining_bytes());
     let is_selected = Some(download.gid.as_str()) == options.selected_gid;
 
-    let download_name = if download.files.len() > 1 {
+    let download_name = if download.is_multi_file() {
         format!("{} ({} files)", download.name, download.files.len())
     } else {
         download.name.clone()
     };
 
     let mark_indicator = if options.is_marked { "[x]" } else { "[ ]" };
+    let indentation = if options.is_batch_child { "  " } else { "" };
 
     let name = format!(
-        "{}{mark_indicator} {download_name}",
+        "{indentation}{}{mark_indicator} {download_name}",
         row_selection_prefix(theme, is_selected)
     );
 
@@ -199,6 +201,39 @@ fn download_row(
     } else {
         row
     }
+}
+
+fn ordered_batch_children<'a>(
+    group: &BatchGroup,
+    downloads: &'a [Download],
+    matching_gids: &HashSet<&str>,
+) -> Option<Vec<&'a Download>> {
+    let children = group
+        .child_gids
+        .iter()
+        .filter_map(|gid| downloads.iter().find(|download| download.gid == *gid))
+        .collect::<Vec<_>>();
+
+    if !children
+        .iter()
+        .any(|download| matching_gids.contains(download.gid.as_str()))
+    {
+        return None;
+    }
+
+    let mut matching = Vec::new();
+    let mut remaining = Vec::new();
+
+    for download in children {
+        if matching_gids.contains(download.gid.as_str()) {
+            matching.push(download);
+        } else {
+            remaining.push(download);
+        }
+    }
+
+    matching.extend(remaining);
+    Some(matching)
 }
 
 // top hierarchy renderer
@@ -266,22 +301,99 @@ fn draw_download_table(
         .map(|download| download.gid.as_str());
 
     let downloads = state.filtered_downloads().collect::<Vec<_>>();
+    let matching_gids = downloads
+        .iter()
+        .map(|download| download.gid.as_str())
+        .collect::<HashSet<_>>();
+    let batch_groups = state.active_batch_groups().collect::<Vec<_>>();
+    let grouped_gids = batch_groups
+        .iter()
+        .flat_map(|group| group.child_gids.iter().map(String::as_str))
+        .collect::<HashSet<_>>();
+
     let mut rows = Vec::new();
     let mut selected_row_index = None;
 
     let column_count = columns.len() as u16;
     let now = SystemTime::now();
 
+    for group in batch_groups {
+        let Some(children) = ordered_batch_children(group, state.downloads(), &matching_gids)
+        else {
+            continue;
+        };
+
+        let selected_in_batch = selected_gid
+            .is_some_and(|gid| group.child_gids.iter().any(|child_gid| child_gid == gid));
+
+        if selected_in_batch {
+            selected_row_index = Some(rows.len());
+        }
+
+        let group_style = if selected_in_batch {
+            theme.selected_style()
+        } else {
+            Style::default()
+                .fg(theme.accent)
+                .add_modifier(Modifier::BOLD)
+        };
+
+        rows.push(group_header(
+            format!(
+                "  {} Batch: {} ({}/{})",
+                theme.symbols.group_expanded,
+                group.name,
+                children.len(),
+                group.child_gids.len()
+            ),
+            column_count,
+            group_style,
+        ));
+
+        for download in children {
+            if Some(download.gid.as_str()) == selected_gid {
+                selected_row_index = Some(rows.len());
+            }
+
+            let added = if show_added {
+                format_relative_time(state.first_seen_at(&download.gid), &now)
+            } else {
+                String::new()
+            };
+
+            rows.push(download_row(
+                download,
+                DownloadRowOptions {
+                    added: &added,
+                    show_added,
+                    selected_gid,
+                    show_progress,
+                    show_speed,
+                    show_remaining,
+                    is_marked: state.is_marked(&download.gid),
+                    is_batch_child: true,
+                },
+                theme,
+            ));
+        }
+    }
+
+    let standalone_downloads = downloads
+        .iter()
+        .copied()
+        .filter(|download| !grouped_gids.contains(download.gid.as_str()))
+        .collect::<Vec<_>>();
+
     let mut status_start = 0;
 
     while status_start < downloads.len() {
-        let status = downloads[status_start].status;
+        let status = standalone_downloads[status_start].status;
         let group = QueueGroup::from_status(status);
 
         let mut status_end = status_start + 1;
 
-        while status_end < downloads.len()
-            && QueueGroup::from_status(downloads[status_end].status) == group
+        while status_end < standalone_downloads.len()
+            && QueueGroup::from_status(standalone_downloads[status_end].status) == group
         {
             status_end += 1;
         }
@@ -290,7 +402,7 @@ fn draw_download_table(
         let collapsed = state.is_group_collapsed(group);
 
         let selected_in_group = selected_gid.is_some_and(|gid| {
-            downloads[status_start..status_end]
+            standalone_downloads[status_start..status_end]
                 .iter()
                 .any(|download| download.gid == gid)
         });
@@ -342,6 +454,7 @@ fn draw_download_table(
                         show_speed,
                         show_remaining,
                         is_marked: state.is_marked(&download.gid),
+                        is_batch_child: false,
                     },
                     theme,
                 ));
@@ -416,13 +529,34 @@ fn draw_download_table(
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
+
     use super::column_constraints;
     use crate::{
         app_state::QueueGroup,
         config::ThemeConfig,
-        domain::status::Status,
-        ui::{Theme, render::download_table::row_selection_prefix},
+        domain::{batch::BatchGroup, download::Download, status::Status},
+        ui::{
+            Theme,
+            render::download_table::{ordered_batch_children, row_selection_prefix},
+        },
     };
+
+    fn make_download(gid: &str, status: Status) -> Download {
+        Download {
+            gid: gid.to_owned(),
+            name: format!("{gid}.zip"),
+            size: 1024,
+            downloaded: 0,
+            speed: 0,
+            status,
+            files: Vec::new(),
+            torrent: None,
+            directory: None,
+            source_url: None,
+            error_message: None,
+        }
+    }
 
     #[test]
     fn active_and_seeding_share_the_active_queue_group() {
@@ -494,5 +628,57 @@ mod tests {
 
         assert_eq!(prefix, "  ");
         assert!(prefix.is_ascii());
+    }
+
+    #[test]
+    fn matching_batch_children_are_promoted_without_hiding_siblings() {
+        let group = BatchGroup {
+            id: 1,
+            name: String::from("video-parts"),
+            created_at: String::from("2026-12-25 12:00:00"),
+            removed_at: None,
+            child_gids: vec![
+                String::from("paused"),
+                String::from("active"),
+                String::from("waiting"),
+            ],
+        };
+
+        let downloads = vec![
+            make_download("active", Status::Active),
+            make_download("paused", Status::Paused),
+            make_download("waiting", Status::Waiting),
+        ];
+
+        let matching = HashSet::from(["active", "waiting"]);
+
+        let ordered = ordered_batch_children(&group, &downloads, &matching).unwrap();
+
+        let gids = ordered
+            .iter()
+            .map(|download| download.gid.as_str())
+            .collect::<Vec<_>>();
+
+        assert_eq!(gids, vec!["active", "waiting", "paused"]);
+    }
+
+    #[test]
+    fn batch_group_is_hidden_when_no_child_matches() {
+        let group = BatchGroup {
+            id: 1,
+            name: String::from("video-parts"),
+            created_at: String::from("2026-12-25 12:00:00"),
+            removed_at: None,
+            child_gids: vec![String::from("active"), String::from("paused")],
+        };
+
+        let downloads = vec![
+            make_download("active", Status::Active),
+            make_download("paused", Status::Paused),
+        ];
+
+        let matching = HashSet::from(["unknown-gid"]);
+
+        assert!(ordered_batch_children(&group, &downloads, &matching).is_none());
     }
 }

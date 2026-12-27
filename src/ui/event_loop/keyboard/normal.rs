@@ -16,16 +16,31 @@ use ratatui_textarea::TextArea;
 
 fn operation_targets(state: &AppState) -> Vec<(String, Status)> {
     if state.marked_count() > 0 {
-        state
+        return state
             .marked_downloads()
             .map(|download| (download.gid.clone(), download.status))
-            .collect()
-    } else {
-        state
-            .selected_download()
-            .map(|download| vec![(download.gid.clone(), download.status)])
-            .unwrap_or_default()
+            .collect();
     }
+
+    let Some(selected) = state.selected_download() else {
+        return Vec::new();
+    };
+
+    if let Some(group) = state.batch_group_for_gid(&selected.gid) {
+        return group
+            .child_gids
+            .iter()
+            .filter_map(|gid| {
+                state
+                    .downloads()
+                    .iter()
+                    .find(|download| download.gid == *gid)
+                    .map(|download| (download.gid.clone(), download.status))
+            })
+            .collect();
+    }
+
+    vec![(selected.gid.clone(), selected.status)]
 }
 
 fn pause_resume_targets(state: &AppState, backend: &dyn DownloadBackend, pause: bool) -> String {
@@ -245,6 +260,44 @@ pub(super) fn handle(
             ui.redraw_needed = true;
         }
 
+        KeyCode::Char('g') if ui.focused_pane == DashboardPane::Queue => {
+            let selected_group = state
+                .selected_download()
+                .and_then(|download| state.batch_group_for_gid(&download.gid))
+                .cloned();
+
+            match selected_group {
+                Some(group) => match history.mark_batch_group_removed(group.id) {
+                    Ok(()) => match history.list_batch_groups() {
+                        Ok(groups) => {
+                            state.replace_batch_groups(groups);
+                            ui.status_message = format!(
+                                "Ungrouped '{}'; downloads remain in the queue",
+                                group.name
+                            );
+                        }
+                        Err(error) => {
+                            logging::error(&format!(
+                                "Batch group was archived but could not be reloaded: {error}"
+                            ));
+                            ui.status_message =
+                                String::from("Group archived; queue refresh failed (see logs)");
+                        }
+                    },
+                    Err(error) => {
+                        logging::error(&format!("Could not ungroup batch: {error}"));
+                        ui.status_message = String::from("Could not ungroup batch; see logs");
+                    }
+                },
+                None => {
+                    ui.status_message =
+                        String::from("Select a download belonging to a batch group first");
+                }
+            }
+
+            ui.redraw_needed = true;
+        }
+
         KeyCode::Char('p') => {
             ui.status_message = pause_resume_targets(state, backend, true);
             ui.redraw_needed = true;
@@ -282,12 +335,18 @@ pub(super) fn handle(
                 ui.status_message =
                     String::from("Deleting files is only available in managed mode");
             } else {
-                let mut downloads = state
-                    .marked_downloads()
-                    .map(|download| PendingRemovalItem {
-                        gid: download.gid.clone(),
-                        name: download.name.clone(),
-                        status: download.status,
+                let mut downloads = operation_targets(state)
+                    .into_iter()
+                    .filter_map(|(gid, status)| {
+                        state
+                            .downloads()
+                            .iter()
+                            .find(|download| download.gid == gid)
+                            .map(|download| PendingRemovalItem {
+                                gid,
+                                name: download.name.clone(),
+                                status,
+                            })
                     })
                     .collect::<Vec<_>>();
 

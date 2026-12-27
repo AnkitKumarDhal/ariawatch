@@ -11,6 +11,7 @@ enum LinkFileWorkerCommand {
     ImportLinks {
         links: Vec<String>,
         options: DownloadOptions,
+        batch_name: Option<String>,
     },
 }
 
@@ -19,6 +20,8 @@ pub(super) enum LinkFileWorkerEvent {
         total: usize,
         added: usize,
         failed: usize,
+        batch_name: Option<String>,
+        child_gids: Vec<String>,
     },
 }
 
@@ -27,6 +30,7 @@ struct BatchImportReport {
     total: usize,
     added: usize,
     failed: usize,
+    child_gids: Vec<String>,
 }
 
 pub(super) struct LinkFileWorker {
@@ -44,7 +48,11 @@ impl LinkFileWorker {
             .spawn(move || {
                 while let Ok(command) = command_receiver.recv() {
                     let event = match command {
-                        LinkFileWorkerCommand::ImportLinks { links, options } => {
+                        LinkFileWorkerCommand::ImportLinks {
+                            links,
+                            options,
+                            batch_name,
+                        } => {
                             let report = submit_links(&links, |uri| {
                                 backend.add_uri_with_options(uri, &options)
                             });
@@ -53,6 +61,8 @@ impl LinkFileWorker {
                                 total: report.total,
                                 added: report.added,
                                 failed: report.failed,
+                                batch_name,
+                                child_gids: report.child_gids,
                             }
                         }
                     };
@@ -74,9 +84,14 @@ impl LinkFileWorker {
         &self,
         links: Vec<String>,
         options: DownloadOptions,
+        batch_name: Option<String>,
     ) -> Result<(), String> {
         self.commands
-            .send(LinkFileWorkerCommand::ImportLinks { links, options })
+            .send(LinkFileWorkerCommand::ImportLinks {
+                links,
+                options,
+                batch_name,
+            })
             .map_err(|_| String::from("Link-file worker is unavailable"))
     }
 
@@ -94,11 +109,15 @@ fn submit_links(
         total: links.len(),
         added: 0,
         failed: 0,
+        child_gids: Vec::new(),
     };
 
     for (index, link) in links.iter().enumerate() {
         match add_uri(link) {
-            Ok(_gid) => report.added += 1,
+            Ok(gid) => {
+                report.added += 1;
+                report.child_gids.push(gid);
+            }
             Err(error) => {
                 report.failed += 1;
                 logging::error(&format!(
@@ -131,8 +150,10 @@ mod tests {
 
             if uri.contains("fails") {
                 Err(String::from("simulated failure"))
+            } else if uri.contains("first") {
+                Ok(String::from("first-gid"))
             } else {
-                Ok(String::from("0123456789abcdef"))
+                Ok(String::from("last-gid"))
             }
         });
 
@@ -142,6 +163,7 @@ mod tests {
                 total: 3,
                 added: 2,
                 failed: 1,
+                child_gids: vec![String::from("first-gid"), String::from("last-gid"),],
             }
         );
 
@@ -156,7 +178,12 @@ mod tests {
             String::from("https://example.com/second.zip"),
         ];
 
-        let report = submit_links(&links, |_| Ok(String::from("0123456789abcdef")));
+        let mut next_gid = 0;
+
+        let report = submit_links(&links, |_| {
+            next_gid += 1;
+            Ok(format!("gid-{next_gid}"))
+        });
 
         assert_eq!(
             report,
@@ -164,6 +191,7 @@ mod tests {
                 total: 2,
                 added: 2,
                 failed: 0,
+                child_gids: vec![String::from("gid-1"), String::from("gid-2"),],
             }
         );
     }

@@ -217,12 +217,56 @@ pub(super) fn run(
                     total,
                     added,
                     failed,
+                    batch_name,
+                    child_gids,
                 } => {
-                    ui.status_message = if failed == 0 {
+                    let mut batch_saved = false;
+
+                    if let Some(name) = batch_name.as_deref()
+                        && !child_gids.is_empty()
+                    {
+                        match history.create_batch_group(name, &child_gids) {
+                            Ok(batch_id) => {
+                                logging::info(&format!(
+                                    "Created batch group {batch_id}: {name} ({} downloads)",
+                                    child_gids.len()
+                                ));
+
+                                match history.list_batch_groups() {
+                                    Ok(groups) => {
+                                        state.replace_batch_groups(groups);
+                                        batch_saved = true;
+                                    }
+                                    Err(error) => {
+                                        logging::error(&format!(
+                                            "Batch group was saved but could not be reloaded: {error}"
+                                        ));
+                                    }
+                                }
+                            }
+                            Err(error) => {
+                                logging::error(&format!(
+                                    "Downloads were submitted, but batch group creation failed: {error}"
+                                ));
+                            }
+                        }
+                    }
+
+                    let mut message = if failed == 0 {
                         format!("Added {added} of {total} downloads from link file")
                     } else {
                         format!("Added {added} of {total}; {failed} failed (see logs)")
                     };
+
+                    if batch_name.is_some() && !child_gids.is_empty() {
+                        if batch_saved {
+                            message.push_str("; batch group saved");
+                        } else {
+                            message.push_str("; batch grouping failed (see logs)");
+                        }
+                    }
+
+                    ui.status_message = message;
                 }
             }
 

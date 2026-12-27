@@ -1,6 +1,7 @@
 use super::super::state::LoopState;
 use crate::{app_state::AppState, backend::DownloadBackend, history::HistoryStore, logging};
 use crossterm::event::{KeyCode, KeyEvent};
+use std::collections::HashSet;
 
 pub(super) fn handle(
     key: KeyEvent,
@@ -16,6 +17,12 @@ pub(super) fn handle(
             };
 
             let total = pending.downloads.len();
+
+            let pending_gids = pending
+                .downloads
+                .iter()
+                .map(|download| download.gid.clone())
+                .collect::<HashSet<_>>();
 
             let mut removed = 0;
             let mut failed = 0;
@@ -75,6 +82,56 @@ pub(super) fn handle(
                 }
             }
 
+            let completed_batch_groups = state
+                .active_batch_groups()
+                .filter(|group| {
+                    group
+                        .child_gids
+                        .iter()
+                        .any(|gid| pending_gids.contains(gid))
+                })
+                .filter(|group| {
+                    group.child_gids.iter().all(|gid| {
+                        !state
+                            .downloads()
+                            .iter()
+                            .any(|download| download.gid == *gid)
+                    })
+                })
+                .map(|group| (group.id, group.name.clone()))
+                .collect::<Vec<_>>();
+
+            let mut archived_groups = 0;
+
+            for (batch_id, batch_name) in completed_batch_groups {
+                match history.mark_batch_group_removed(batch_id) {
+                    Ok(()) => {
+                        archived_groups += 1;
+                        logging::info(&format!(
+                            "Archived empty batch group {batch_id}: {batch_name}"
+                        ));
+                    }
+                    Err(error) => {
+                        history_failures += 1;
+                        logging::error(&format!(
+                            "Could not archive batch group {batch_name}: {error}"
+                        ));
+                    }
+                }
+            }
+
+            if archived_groups > 0 {
+                match history.list_batch_groups() {
+                    Ok(groups) => state.replace_batch_groups(groups),
+                    Err(error) => {
+                        history_failures += 1;
+                        logging::error(&format!(
+                            "Could not reload batch groups after removal: {error}"
+                        ));
+                    }
+                }
+            }
+
             let noun = if total == 1 { "download" } else { "downloads" };
 
             let mut message = format!("Removed {removed}/{total} {noun}");
@@ -98,6 +155,10 @@ pub(super) fn handle(
 
             if history_failures > 0 {
                 message.push_str(&format!("; {} history update(s) failed", history_failures));
+            }
+
+            if archived_groups > 0 {
+                message.push_str(&format!("; {archived_groups} batch group(s) archived"));
             }
 
             ui.status_message = message;

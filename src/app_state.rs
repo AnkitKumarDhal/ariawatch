@@ -190,6 +190,11 @@ impl AppState {
         self.batch_groups.iter().filter(|group| !group.is_removed())
     }
 
+    pub fn batch_group_for_gid(&self, gid: &str) -> Option<&BatchGroup> {
+        self.active_batch_groups()
+            .find(|group| group.child_gids.iter().any(|child_gid| child_gid == gid))
+    }
+
     fn selected_gid(&self) -> Option<&str> {
         self.selected_gid.as_deref()
     }
@@ -1615,5 +1620,25 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec![1]
         );
+    }
+
+    #[test]
+    fn finds_active_batch_group_from_child_gid() {
+        let mut state = AppState::new();
+
+        state.replace_batch_groups(vec![BatchGroup {
+            id: 1,
+            name: String::from("video-parts"),
+            created_at: String::from("2026-12-25 12:00:00"),
+            removed_at: None,
+            child_gids: vec![String::from("child-one"), String::from("child-two")],
+        }]);
+
+        assert_eq!(
+            state.batch_group_for_gid("child-two").map(|group| group.id),
+            Some(1)
+        );
+
+        assert!(state.batch_group_for_gid("unknown-gid").is_none());
     }
 }
