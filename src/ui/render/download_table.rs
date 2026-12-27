@@ -386,7 +386,7 @@ fn draw_download_table(
 
     let mut status_start = 0;
 
-    while status_start < downloads.len() {
+    while status_start < standalone_downloads.len() {
         let status = standalone_downloads[status_start].status;
         let group = QueueGroup::from_status(status);
 
@@ -433,7 +433,7 @@ fn draw_download_table(
         ));
 
         if !collapsed {
-            for download in &downloads[status_start..status_end] {
+            for download in &standalone_downloads[status_start..status_end] {
                 if Some(download.gid.as_str()) == selected_gid {
                     selected_row_index = Some(rows.len());
                 }
