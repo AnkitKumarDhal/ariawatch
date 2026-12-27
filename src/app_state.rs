@@ -180,6 +180,7 @@ impl AppState {
 
     pub fn replace_batch_groups(&mut self, batch_groups: Vec<BatchGroup>) {
         self.batch_groups = batch_groups;
+        self.ensure_selection_visible();
     }
 
     pub fn batch_groups(&self) -> &[BatchGroup] {
@@ -1846,5 +1847,41 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec!["active", "paused", "waiting"]
         );
+    }
+
+    #[test]
+    fn ungrouping_moves_selection_to_a_visible_download() {
+        let mut state = AppState::new();
+
+        state.replace_batch_groups(vec![BatchGroup {
+            id: 1,
+            name: String::from("test-batch"),
+            created_at: String::from("2026-12-25 12:00:00"),
+            removed_at: None,
+            child_gids: vec![
+                String::from("paused"),
+                String::from("active"),
+                String::from("waiting"),
+            ],
+        }]);
+
+        for (gid, status) in [
+            ("paused", Status::Paused),
+            ("active", Status::Active),
+            ("waiting", Status::Waiting),
+        ] {
+            state
+                .add_download(make_download_with_status(gid, gid, status))
+                .unwrap();
+        }
+
+        state.set_filter(QueueFilter::Active);
+
+        state.select_next();
+        assert_eq!(state.selected_gid(), Some("waiting"));
+
+        state.replace_batch_groups(Vec::new());
+
+        assert_eq!(state.selected_gid(), Some("active"));
     }
 }
