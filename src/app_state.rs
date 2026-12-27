@@ -250,15 +250,53 @@ impl AppState {
     }
 
     pub fn visible_downloads(&self) -> impl Iterator<Item = &Download> + '_ {
-        let filter = self.filter;
-        let query = self.search_query.to_lowercase();
-        let collapsed_groups = &self.collapsed_groups;
+        let filtered_downloads = self.filtered_downloads().collect::<Vec<_>>();
+        let matching_gids = filtered_downloads
+            .iter()
+            .map(|download| download.gid.as_str())
+            .collect::<HashSet<_>>();
 
-        self.downloads.iter().filter(move |download| {
-            filter.matches(download.status)
-                && Self::matches_search(download, &query)
-                && !collapsed_groups.contains(&QueueGroup::from_status(download.status))
-        })
+        let batch_groups = self.active_batch_groups().collect::<Vec<_>>();
+        let grouped_gids = batch_groups
+            .iter()
+            .flat_map(|group| group.child_gids.iter().map(String::as_str))
+            .collect::<HashSet<_>>();
+
+        let mut visible_downloads = Vec::new();
+
+        // for batch downloads
+        for group in batch_groups.iter().copied() {
+            let mut matching = Vec::new();
+            let mut remaining = Vec::new();
+
+            for gid in &group.child_gids {
+                let Some(download) = self.downloads.iter().find(|download| download.gid == *gid)
+                else {
+                    continue;
+                };
+
+                if matching_gids.contains(download.gid.as_str()) {
+                    matching.push(download);
+                } else {
+                    remaining.push(download);
+                }
+            }
+
+            if !matching.is_empty() {
+                visible_downloads.extend(matching);
+                visible_downloads.extend(remaining);
+            }
+        }
+
+        // for standalone downloads
+        visible_downloads.extend(filtered_downloads.into_iter().filter(|download| {
+            !grouped_gids.contains(download.gid.as_str())
+                && !self
+                    .collapsed_groups
+                    .contains(&QueueGroup::from_status(download.status))
+        }));
+
+        visible_downloads.into_iter()
     }
 
     pub fn filter_count(&self, filter: QueueFilter) -> usize {
@@ -311,15 +349,9 @@ impl AppState {
     }
 
     fn ensure_selection_visible(&mut self) {
-        let query = self.search_query.to_lowercase();
-
-        let current_is_visible = self.selected_gid().is_some_and(|gid| {
-            self.downloads.iter().any(|download| {
-                download.gid == gid
-                    && self.filter.matches(download.status)
-                    && Self::matches_search(download, &query)
-            })
-        });
+        let current_is_visible = self
+            .selected_gid()
+            .is_some_and(|gid| self.visible_downloads().any(|download| download.gid == gid));
 
         if current_is_visible {
             return;
@@ -454,6 +486,7 @@ impl AppState {
     pub fn replace_downloads(&mut self, downloads: Vec<Download>) -> Result<(), String> {
         let selected_gid = self.selected_gid.clone();
         let mut replacement = Self::new();
+        replacement.batch_groups = self.batch_groups.clone();
         replacement.filter = self.filter();
         replacement.search_query = self.search_query.clone();
         replacement.sort_mode = self.sort_mode;
@@ -480,9 +513,8 @@ impl AppState {
 
         if let Some(gid) = selected_gid
             && replacement
-                .downloads
-                .iter()
-                .any(|download| download.gid == gid && replacement.filter.matches(download.status))
+                .visible_downloads()
+                .any(|download| download.gid == gid)
         {
             replacement.selected_gid = Some(gid)
         }
@@ -1640,5 +1672,179 @@ mod tests {
         );
 
         assert!(state.batch_group_for_gid("unknown-gid").is_none());
+    }
+
+    #[test]
+    fn batch_navigation_follows_rendered_child_order() {
+        let mut state = AppState::new();
+
+        state.replace_batch_groups(vec![BatchGroup {
+            id: 1,
+            name: String::from("test-batch"),
+            created_at: String::from("2026-12-25 12:00:00"),
+            removed_at: None,
+            child_gids: vec![
+                String::from("third"),
+                String::from("first"),
+                String::from("second"),
+            ],
+        }]);
+
+        state
+            .add_download(make_download_with_status(
+                "first",
+                "first.zip",
+                Status::Active,
+            ))
+            .unwrap();
+
+        state
+            .add_download(make_download_with_status(
+                "second",
+                "second.zip",
+                Status::Paused,
+            ))
+            .unwrap();
+
+        state
+            .add_download(make_download_with_status(
+                "third",
+                "third.zip",
+                Status::Waiting,
+            ))
+            .unwrap();
+
+        state.sort_queue();
+
+        assert_eq!(
+            state
+                .visible_downloads()
+                .map(|download| download.gid.as_str())
+                .collect::<Vec<_>>(),
+            vec!["third", "first", "second"]
+        );
+
+        assert_eq!(state.selected_gid(), Some("first"));
+
+        state.select_next();
+        assert_eq!(state.selected_gid(), Some("second"));
+
+        state.toggle_group(QueueGroup::Paused);
+
+        // Batch children remain visible even when their status group is collapsed.
+        assert_eq!(
+            state
+                .visible_downloads()
+                .map(|download| download.gid.as_str())
+                .collect::<Vec<_>>(),
+            vec!["third", "first", "second"]
+        );
+    }
+
+    #[test]
+    fn batch_filter_promotes_matches_but_keeps_siblings_navigable() {
+        let mut state = AppState::new();
+
+        state.replace_batch_groups(vec![BatchGroup {
+            id: 1,
+            name: String::from("test-batch"),
+            created_at: String::from("2026-12-25 12:00:00"),
+            removed_at: None,
+            child_gids: vec![
+                String::from("paused"),
+                String::from("active"),
+                String::from("waiting"),
+            ],
+        }]);
+
+        state
+            .add_download(make_download_with_status(
+                "paused",
+                "paused.zip",
+                Status::Paused,
+            ))
+            .unwrap();
+
+        state
+            .add_download(make_download_with_status(
+                "active",
+                "active.zip",
+                Status::Active,
+            ))
+            .unwrap();
+
+        state
+            .add_download(make_download_with_status(
+                "waiting",
+                "waiting.zip",
+                Status::Waiting,
+            ))
+            .unwrap();
+
+        state.set_filter(QueueFilter::Active);
+
+        assert_eq!(
+            state
+                .visible_downloads()
+                .map(|download| download.gid.as_str())
+                .collect::<Vec<_>>(),
+            vec!["active", "paused", "waiting"]
+        );
+
+        // The paused child remains visible as a sibling of the matching active child.
+        assert_eq!(state.selected_gid(), Some("paused"));
+
+        state.select_next();
+
+        assert_eq!(state.selected_gid(), Some("waiting"));
+    }
+
+    #[test]
+    fn snapshot_preserves_selection_of_batch_sibling_outside_active_filter() {
+        let mut state = AppState::new();
+
+        state.replace_batch_groups(vec![BatchGroup {
+            id: 1,
+            name: String::from("test-batch"),
+            created_at: String::from("2026-12-25 12:00:00"),
+            removed_at: None,
+            child_gids: vec![
+                String::from("paused"),
+                String::from("active"),
+                String::from("waiting"),
+            ],
+        }]);
+
+        for (gid, status) in [
+            ("paused", Status::Paused),
+            ("active", Status::Active),
+            ("waiting", Status::Waiting),
+        ] {
+            state
+                .add_download(make_download_with_status(gid, gid, status))
+                .unwrap();
+        }
+
+        state.set_filter(QueueFilter::Active);
+
+        assert_eq!(state.selected_gid(), Some("paused"));
+
+        state
+            .replace_downloads(vec![
+                make_download_with_status("paused", "paused", Status::Paused),
+                make_download_with_status("active", "active", Status::Active),
+                make_download_with_status("waiting", "waiting", Status::Waiting),
+            ])
+            .unwrap();
+
+        assert_eq!(state.selected_gid(), Some("paused"));
+
+        assert_eq!(
+            state
+                .visible_downloads()
+                .map(|download| download.gid.as_str())
+                .collect::<Vec<_>>(),
+            vec!["active", "paused", "waiting"]
+        );
     }
 }
