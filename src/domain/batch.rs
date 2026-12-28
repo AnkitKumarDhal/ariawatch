@@ -18,9 +18,73 @@ pub struct BatchAggregate {
     pub upload_speed: u64,
 }
 
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct BatchStatusSummary {
+    pub representative_status: Option<Status>,
+    pub error_count: usize,
+}
+
 impl BatchGroup {
     pub fn is_removed(&self) -> bool {
         self.removed_at.is_some()
+    }
+
+    pub fn status_summary(&self, downloads: &[Download]) -> BatchStatusSummary {
+        let mut found_children = 0;
+        let mut has_active = false;
+        let mut has_seeding = false;
+        let mut has_waiting = false;
+        let mut has_paused = false;
+        let mut completed_count = 0;
+        let mut error_count = 0;
+        let mut removed_count = 0;
+
+        for gid in &self.child_gids {
+            let Some(download) = downloads.iter().find(|download| download.gid == *gid) else {
+                continue;
+            };
+
+            found_children += 1;
+
+            match download.status {
+                Status::Active => has_active = true,
+                Status::Seeding => has_seeding = true,
+                Status::Waiting => has_waiting = true,
+                Status::Paused => has_paused = true,
+                Status::Complete => completed_count += 1,
+                Status::Error => error_count += 1,
+                Status::Removed => removed_count += 1,
+            }
+        }
+
+        let all_children_found =
+            !self.child_gids.is_empty() && found_children == self.child_gids.len();
+
+        let representative_status = if has_active {
+            Some(Status::Active)
+        } else if has_seeding {
+            Some(Status::Seeding)
+        } else if has_waiting {
+            Some(Status::Waiting)
+        } else if has_paused {
+            Some(Status::Paused)
+        } else if all_children_found
+            && completed_count > 0
+            && completed_count + error_count == found_children
+        {
+            Some(Status::Complete)
+        } else if all_children_found && error_count == found_children {
+            Some(Status::Error)
+        } else if all_children_found && removed_count == found_children {
+            Some(Status::Removed)
+        } else {
+            None
+        };
+
+        BatchStatusSummary {
+            representative_status,
+            error_count,
+        }
     }
 
     // its to exclude the uploading data from the torrents
@@ -68,6 +132,7 @@ impl BatchAggregate {
 mod tests {
     use super::{BatchAggregate, BatchGroup};
     use crate::domain::{
+        batch::BatchStatusSummary,
         download::{Download, TorrentStats},
         status::Status,
     };
@@ -158,5 +223,121 @@ mod tests {
         let downloads = vec![make_download("unknown", 0, 0, 0, Status::Active)];
 
         assert_eq!(group.aggregate(&downloads).percentage_downloaded(), None);
+    }
+
+    #[test]
+    fn active_status_has_highest_precedence_and_errors_are_counted() {
+        let group = make_group(&["active", "seeding", "waiting", "paused", "failed"]);
+
+        let downloads = vec![
+            make_download("active", 100, 10, 5, Status::Active),
+            make_download("seeding", 100, 100, 0, Status::Seeding),
+            make_download("waiting", 100, 0, 0, Status::Waiting),
+            make_download("paused", 100, 0, 0, Status::Paused),
+            make_download("failed", 100, 0, 0, Status::Error),
+        ];
+
+        assert_eq!(
+            group.status_summary(&downloads),
+            BatchStatusSummary {
+                representative_status: Some(Status::Active),
+                error_count: 1,
+            }
+        );
+    }
+
+    #[test]
+    fn seeding_is_representative_when_no_download_is_active() {
+        let group = make_group(&["seeding", "waiting", "paused"]);
+
+        let downloads = vec![
+            make_download("seeding", 100, 100, 0, Status::Seeding),
+            make_download("waiting", 100, 0, 0, Status::Waiting),
+            make_download("paused", 100, 0, 0, Status::Paused),
+        ];
+
+        assert_eq!(
+            group.status_summary(&downloads).representative_status,
+            Some(Status::Seeding)
+        );
+    }
+
+    #[test]
+    fn waiting_takes_precedence_over_paused() {
+        let group = make_group(&["waiting", "paused"]);
+
+        let downloads = vec![
+            make_download("waiting", 100, 0, 0, Status::Waiting),
+            make_download("paused", 100, 0, 0, Status::Paused),
+        ];
+
+        assert_eq!(
+            group.status_summary(&downloads).representative_status,
+            Some(Status::Waiting)
+        );
+    }
+
+    #[test]
+    fn paused_takes_precedence_over_terminal_statuses() {
+        let group = make_group(&["paused", "completed", "failed"]);
+
+        let downloads = vec![
+            make_download("paused", 100, 50, 0, Status::Paused),
+            make_download("completed", 100, 100, 0, Status::Complete),
+            make_download("failed", 100, 0, 0, Status::Error),
+        ];
+
+        assert_eq!(
+            group.status_summary(&downloads),
+            BatchStatusSummary {
+                representative_status: Some(Status::Paused),
+                error_count: 1,
+            }
+        );
+    }
+
+    #[test]
+    fn mixed_completed_and_failed_children_make_group_completed() {
+        let group = make_group(&["completed", "failed"]);
+
+        let downloads = vec![
+            make_download("completed", 100, 100, 0, Status::Complete),
+            make_download("failed", 100, 0, 0, Status::Error),
+        ];
+
+        assert_eq!(
+            group.status_summary(&downloads),
+            BatchStatusSummary {
+                representative_status: Some(Status::Complete),
+                error_count: 1,
+            }
+        );
+    }
+
+    #[test]
+    fn group_is_error_when_every_child_failed() {
+        let group = make_group(&["failed-one", "failed-two"]);
+
+        let downloads = vec![
+            make_download("failed-one", 100, 0, 0, Status::Error),
+            make_download("failed-two", 100, 0, 0, Status::Error),
+        ];
+
+        assert_eq!(
+            group.status_summary(&downloads),
+            BatchStatusSummary {
+                representative_status: Some(Status::Error),
+                error_count: 2,
+            }
+        );
+    }
+
+    #[test]
+    fn missing_children_prevent_terminal_classification() {
+        let group = make_group(&["completed", "missing"]);
+
+        let downloads = vec![make_download("completed", 100, 100, 0, Status::Complete)];
+
+        assert_eq!(group.status_summary(&downloads).representative_status, None);
     }
 }

@@ -13,6 +13,7 @@ use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
     style::{Modifier, Style},
+    text::{Line, Span},
     widgets::{Block, Borders, Cell, List, ListItem, Row, Table},
 };
 
@@ -353,17 +354,47 @@ fn draw_download_table(
                 .add_modifier(Modifier::BOLD)
         };
 
-        rows.push(group_header(
-            format!(
-                "  {} Batch: {} ({}/{}) | {aggregate_summary}",
-                theme.symbols.group_expanded,
+        let status_summary = group.status_summary(state.downloads());
+
+        let representative_label = status_summary
+            .representative_status
+            .map(|status| status.label())
+            .unwrap_or("Unknown");
+
+        let representative_style = status_summary
+            .representative_status
+            .map(|status| queue_status_style(status, theme))
+            .unwrap_or_else(|| {
+                Style::default()
+                    .fg(theme.muted)
+                    .add_modifier(Modifier::BOLD)
+            });
+
+        let mut header_spans = vec![
+            Span::raw(format!(
+                "  Batch: {} ({}/{}) | ",
                 group.name,
                 children.len(),
                 group.child_gids.len()
-            ),
-            column_count,
-            group_style,
-        ));
+            )),
+            Span::styled(representative_label, representative_style),
+        ];
+
+        if status_summary.error_count > 0 {
+            header_spans.push(Span::styled(
+                format!(" !{}", status_summary.error_count),
+                Style::default()
+                    .fg(theme.error)
+                    .add_modifier(Modifier::BOLD),
+            ));
+        }
+
+        header_spans.push(Span::raw(format!(" | {aggregate_summary}")));
+
+        rows.push(
+            Row::new([Cell::from(Line::from(header_spans)).column_span(column_count)])
+                .style(group_style),
+        );
 
         for download in children {
             if Some(download.gid.as_str()) == selected_gid {
