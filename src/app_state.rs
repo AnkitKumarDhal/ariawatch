@@ -1,5 +1,9 @@
 // Manages download state for the application
-use crate::domain::{batch::BatchGroup, download::Download, status::Status};
+use crate::domain::{
+    batch::{BatchAggregate, BatchGroup, BatchStatusSummary},
+    download::Download,
+    status::Status,
+};
 use std::{
     cmp::Ordering,
     collections::{HashMap, HashSet},
@@ -16,7 +20,7 @@ fn queue_status_rank(status: Status) -> u8 {
     }
 }
 
-fn compare_added(left: Option<&String>, right: Option<&String>, newest_first: bool) -> Ordering {
+fn compare_added(left: Option<&str>, right: Option<&str>, newest_first: bool) -> Ordering {
     match (left, right) {
         (Some(left), Some(right)) if newest_first => right.cmp(left),
         (Some(left), Some(right)) => left.cmp(right),
@@ -148,6 +152,83 @@ impl QueueSortMode {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub(crate) enum QueueEntryId {
+    Download(String),
+    Batch(i64),
+}
+
+#[derive(Debug)]
+pub(crate) enum QueueEntryKind<'a> {
+    Standalone(&'a Download),
+    Batch {
+        group: &'a BatchGroup,
+        children: Vec<&'a Download>,
+        aggregate: BatchAggregate,
+        status_summary: BatchStatusSummary,
+    },
+}
+
+#[derive(Debug)]
+pub(crate) struct QueueEntry<'a> {
+    pub(crate) id: QueueEntryId,
+    pub(crate) status: Option<Status>,
+    pub(crate) name: &'a str,
+    pub(crate) added_at: Option<&'a str>,
+    pub(crate) size: u64,
+    pub(crate) kind: QueueEntryKind<'a>,
+}
+
+fn compare_download_order(
+    left: &Download,
+    right: &Download,
+    timestamps: &HashMap<String, String>,
+    sort_mode: QueueSortMode,
+) -> Ordering {
+    let status_order = queue_status_rank(left.status).cmp(&queue_status_rank(right.status));
+
+    let sort_order = match sort_mode {
+        QueueSortMode::AddedNewest => compare_added(
+            timestamps.get(&left.gid).map(String::as_str),
+            timestamps.get(&right.gid).map(String::as_str),
+            true,
+        ),
+        QueueSortMode::AddedOldest => compare_added(
+            timestamps.get(&left.gid).map(String::as_str),
+            timestamps.get(&right.gid).map(String::as_str),
+            false,
+        ),
+        QueueSortMode::NameAscending => left.name.to_lowercase().cmp(&right.name.to_lowercase()),
+        QueueSortMode::SizeDescending => right.size.cmp(&left.size),
+    };
+
+    status_order
+        .then(sort_order)
+        .then_with(|| left.gid.cmp(&right.gid))
+}
+
+fn compare_queue_entry_order(
+    left: &QueueEntry<'_>,
+    right: &QueueEntry<'_>,
+    sort_mode: QueueSortMode,
+) -> Ordering {
+    let left_status = left.status.map(queue_status_rank).unwrap_or(u8::MAX);
+    let right_status = right.status.map(queue_status_rank).unwrap_or(u8::MAX);
+
+    let status_order = left_status.cmp(&right_status);
+
+    let sort_order = match sort_mode {
+        QueueSortMode::AddedNewest => compare_added(left.added_at, right.added_at, true),
+        QueueSortMode::AddedOldest => compare_added(left.added_at, right.added_at, false),
+        QueueSortMode::NameAscending => left.name.to_lowercase().cmp(&right.name.to_lowercase()),
+        QueueSortMode::SizeDescending => right.size.cmp(&left.size),
+    };
+
+    status_order
+        .then(sort_order)
+        .then_with(|| left.id.cmp(&right.id))
+}
+
 // In-memory collection of downloads, tracked by AriaWatch
 pub struct AppState {
     downloads: Vec<Download>,
@@ -250,52 +331,121 @@ impl AppState {
         })
     }
 
-    pub fn visible_downloads(&self) -> impl Iterator<Item = &Download> + '_ {
-        let filtered_downloads = self.filtered_downloads().collect::<Vec<_>>();
-        let matching_gids = filtered_downloads
-            .iter()
+    pub(crate) fn queue_entries(&self) -> Vec<QueueEntry<'_>> {
+        let matching_gids = self
+            .filtered_downloads()
             .map(|download| download.gid.as_str())
             .collect::<HashSet<_>>();
 
-        let batch_groups = self.active_batch_groups().collect::<Vec<_>>();
-        let grouped_gids = batch_groups
+        let active_groups = self.active_batch_groups().collect::<Vec<_>>();
+
+        let grouped_gids = active_groups
             .iter()
             .flat_map(|group| group.child_gids.iter().map(String::as_str))
             .collect::<HashSet<_>>();
 
-        let mut visible_downloads = Vec::new();
+        let mut entries = Vec::new();
 
-        // for batch downloads
-        for group in batch_groups.iter().copied() {
-            let mut matching = Vec::new();
-            let mut remaining = Vec::new();
+        // build batch-parent entries and their independently tracked children
+        for group in active_groups {
+            let group_gids = group
+                .child_gids
+                .iter()
+                .map(String::as_str)
+                .collect::<HashSet<_>>();
 
-            for gid in &group.child_gids {
-                let Some(download) = self.downloads.iter().find(|download| download.gid == *gid)
-                else {
+            let mut matching_children = Vec::new();
+            let mut remaining_children = Vec::new();
+
+            for download in &self.downloads {
+                if !group_gids.contains(download.gid.as_str()) {
                     continue;
-                };
+                }
 
                 if matching_gids.contains(download.gid.as_str()) {
-                    matching.push(download);
+                    matching_children.push(download);
                 } else {
-                    remaining.push(download);
+                    remaining_children.push(download);
                 }
             }
 
-            if !matching.is_empty() {
-                visible_downloads.extend(matching);
-                visible_downloads.extend(remaining);
+            // a batch is visible only when at least one child matches
+            if matching_children.is_empty() {
+                continue;
             }
+
+            let timestamps = &self.first_seen_at;
+            let sort_mode = self.sort_mode;
+
+            // matching children remain first, but both sections use normal queue ordering internally
+            matching_children
+                .sort_by(|left, right| compare_download_order(left, right, timestamps, sort_mode));
+
+            remaining_children
+                .sort_by(|left, right| compare_download_order(left, right, timestamps, sort_mode));
+
+            matching_children.append(&mut remaining_children);
+
+            let status_summary = group.status_summary(&self.downloads);
+            let aggregate = group.aggregate(&self.downloads);
+
+            entries.push(QueueEntry {
+                id: QueueEntryId::Batch(group.id),
+                status: status_summary.representative_status,
+                name: &group.name,
+                added_at: (!group.created_at.is_empty()).then_some(group.created_at.as_str()),
+                size: aggregate.size,
+                kind: QueueEntryKind::Batch {
+                    group,
+                    children: matching_children,
+                    aggregate,
+                    status_summary,
+                },
+            });
         }
 
-        // for standalone downloads
-        visible_downloads.extend(filtered_downloads.into_iter().filter(|download| {
-            !grouped_gids.contains(download.gid.as_str())
-                && !self
-                    .collapsed_groups
-                    .contains(&QueueGroup::from_status(download.status))
-        }));
+        // Standalone downloads participate in the same top-level queue.
+        for download in &self.downloads {
+            if grouped_gids.contains(download.gid.as_str())
+                || !matching_gids.contains(download.gid.as_str())
+            {
+                continue;
+            }
+
+            entries.push(QueueEntry {
+                id: QueueEntryId::Download(download.gid.clone()),
+                status: Some(download.status),
+                name: &download.name,
+                added_at: self.first_seen_at.get(&download.gid).map(String::as_str),
+                size: download.size,
+                kind: QueueEntryKind::Standalone(download),
+            });
+        }
+
+        entries.sort_by(|left, right| compare_queue_entry_order(left, right, self.sort_mode));
+
+        entries
+    }
+
+    pub fn visible_downloads(&self) -> impl Iterator<Item = &Download> + '_ {
+        let mut visible_downloads = Vec::new();
+
+        for entry in self.queue_entries() {
+            match entry.kind {
+                QueueEntryKind::Standalone(download) => {
+                    if !self
+                        .collapsed_groups
+                        .contains(&QueueGroup::from_status(download.status))
+                    {
+                        visible_downloads.push(download);
+                    }
+                }
+
+                QueueEntryKind::Batch { children, .. } => {
+                    visible_downloads.extend(children);
+                }
+            }
+        }
 
         visible_downloads.into_iter()
     }
@@ -573,26 +723,8 @@ impl AppState {
         let timestamps = &self.first_seen_at;
         let sort_mode = self.sort_mode;
 
-        self.downloads.sort_by(|left, right| {
-            let status_order = queue_status_rank(left.status).cmp(&queue_status_rank(right.status));
-
-            let sort_order = match sort_mode {
-                QueueSortMode::AddedNewest => {
-                    compare_added(timestamps.get(&left.gid), timestamps.get(&right.gid), true)
-                }
-                QueueSortMode::AddedOldest => {
-                    compare_added(timestamps.get(&left.gid), timestamps.get(&right.gid), false)
-                }
-                QueueSortMode::NameAscending => {
-                    left.name.to_lowercase().cmp(&right.name.to_lowercase())
-                }
-                QueueSortMode::SizeDescending => right.size.cmp(&left.size),
-            };
-
-            status_order
-                .then(sort_order)
-                .then_with(|| left.gid.cmp(&right.gid))
-        });
+        self.downloads
+            .sort_by(|left, right| compare_download_order(left, right, timestamps, sort_mode));
     }
 
     pub fn is_group_collapsed(&self, group: QueueGroup) -> bool {
@@ -1722,13 +1854,13 @@ mod tests {
                 .visible_downloads()
                 .map(|download| download.gid.as_str())
                 .collect::<Vec<_>>(),
-            vec!["third", "first", "second"]
+            vec!["first", "third", "second"]
         );
 
         assert_eq!(state.selected_gid(), Some("first"));
 
         state.select_next();
-        assert_eq!(state.selected_gid(), Some("second"));
+        assert_eq!(state.selected_gid(), Some("third"));
 
         state.toggle_group(QueueGroup::Paused);
 
@@ -1738,7 +1870,7 @@ mod tests {
                 .visible_downloads()
                 .map(|download| download.gid.as_str())
                 .collect::<Vec<_>>(),
-            vec!["third", "first", "second"]
+            vec!["first", "third", "second"]
         );
     }
 
@@ -1789,7 +1921,7 @@ mod tests {
                 .visible_downloads()
                 .map(|download| download.gid.as_str())
                 .collect::<Vec<_>>(),
-            vec!["active", "paused", "waiting"]
+            vec!["active", "waiting", "paused"]
         );
 
         // The paused child remains visible as a sibling of the matching active child.
@@ -1797,7 +1929,7 @@ mod tests {
 
         state.select_next();
 
-        assert_eq!(state.selected_gid(), Some("waiting"));
+        assert_eq!(state.selected_gid(), Some("active"));
     }
 
     #[test]
@@ -1845,7 +1977,7 @@ mod tests {
                 .visible_downloads()
                 .map(|download| download.gid.as_str())
                 .collect::<Vec<_>>(),
-            vec!["active", "paused", "waiting"]
+            vec!["active", "waiting", "paused"]
         );
     }
 
@@ -1877,11 +2009,152 @@ mod tests {
 
         state.set_filter(QueueFilter::Active);
 
-        state.select_next();
+        state.select_previous();
         assert_eq!(state.selected_gid(), Some("waiting"));
 
         state.replace_batch_groups(Vec::new());
 
         assert_eq!(state.selected_gid(), Some("active"));
+    }
+
+    #[test]
+    fn queue_entries_order_batch_parents_with_standalone_downloads() {
+        let mut state = AppState::new();
+
+        state.replace_batch_groups(vec![BatchGroup {
+            id: 1,
+            name: String::from("video-parts"),
+            created_at: String::from("2026-12-25 12:00:00"),
+            removed_at: None,
+            child_gids: vec![String::from("batch-waiting"), String::from("batch-paused")],
+        }]);
+
+        for (gid, status) in [
+            ("active", Status::Active),
+            ("batch-waiting", Status::Waiting),
+            ("batch-paused", Status::Paused),
+            ("waiting", Status::Waiting),
+            ("paused", Status::Paused),
+        ] {
+            state
+                .add_download(make_download_with_status(gid, gid, status))
+                .unwrap();
+        }
+
+        state.set_first_seen_at("active", String::from("2026-12-25 09:00:00"));
+        state.set_first_seen_at("batch-waiting", String::from("2026-12-25 11:00:00"));
+        state.set_first_seen_at("batch-paused", String::from("2026-12-25 10:00:00"));
+        state.set_first_seen_at("waiting", String::from("2026-12-25 10:30:00"));
+        state.set_first_seen_at("paused", String::from("2026-12-25 08:00:00"));
+
+        state.sort_queue();
+
+        let ids = state
+            .queue_entries()
+            .into_iter()
+            .map(|entry| entry.id)
+            .collect::<Vec<_>>();
+
+        assert_eq!(
+            ids,
+            vec![
+                QueueEntryId::Download(String::from("active")),
+                QueueEntryId::Batch(1),
+                QueueEntryId::Download(String::from("waiting")),
+                QueueEntryId::Download(String::from("paused")),
+            ]
+        );
+    }
+
+    #[test]
+    fn batch_parents_respect_name_and_size_sort_modes() {
+        let mut state = AppState::new();
+
+        state.replace_batch_groups(vec![BatchGroup {
+            id: 1,
+            name: String::from("Zulu batch"),
+            created_at: String::from("2026-12-25 12:00:00"),
+            removed_at: None,
+            child_gids: vec![String::from("batch-child")],
+        }]);
+
+        let mut batch_child = make_download_with_status("batch-child", "part.zip", Status::Active);
+        batch_child.size = 900;
+
+        let mut standalone =
+            make_download_with_status("standalone", "Alpha file.zip", Status::Active);
+        standalone.size = 500;
+
+        state.add_download(batch_child).unwrap();
+        state.add_download(standalone).unwrap();
+
+        // AddedNewest -> AddedOldest -> NameAscending.
+        state.cycle_sort_mode(false);
+        state.cycle_sort_mode(false);
+
+        let name_order = state
+            .queue_entries()
+            .into_iter()
+            .map(|entry| entry.id)
+            .collect::<Vec<_>>();
+
+        assert_eq!(
+            name_order,
+            vec![
+                QueueEntryId::Download(String::from("standalone")),
+                QueueEntryId::Batch(1),
+            ]
+        );
+
+        // SizeDescending: the batch aggregate is larger.
+        state.cycle_sort_mode(false);
+
+        let size_order = state
+            .queue_entries()
+            .into_iter()
+            .map(|entry| entry.id)
+            .collect::<Vec<_>>();
+
+        assert_eq!(
+            size_order,
+            vec![
+                QueueEntryId::Batch(1),
+                QueueEntryId::Download(String::from("standalone")),
+            ]
+        );
+    }
+
+    #[test]
+    fn queue_entries_hide_batch_when_no_child_matches() {
+        let mut state = AppState::new();
+
+        state.replace_batch_groups(vec![BatchGroup {
+            id: 1,
+            name: String::from("video-parts"),
+            created_at: String::from("2026-12-25 12:00:00"),
+            removed_at: None,
+            child_gids: vec![String::from("active"), String::from("paused")],
+        }]);
+
+        state
+            .add_download(make_download_with_status(
+                "active",
+                "active.zip",
+                Status::Active,
+            ))
+            .unwrap();
+
+        state
+            .add_download(make_download_with_status(
+                "paused",
+                "paused.zip",
+                Status::Paused,
+            ))
+            .unwrap();
+
+        state.set_filter(QueueFilter::Completed);
+
+        assert!(state.queue_entries().is_empty());
+        assert_eq!(state.visible_downloads().count(), 0);
     }
 }
