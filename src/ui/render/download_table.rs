@@ -289,6 +289,14 @@ fn draw_download_table(
                 aggregate,
                 status_summary,
             } => {
+                let batch_collapsed = state.is_batch_collapsed(group.id);
+
+                let collapse_marker = if batch_collapsed {
+                    theme.symbols.group_collapsed
+                } else {
+                    theme.symbols.group_expanded
+                };
+
                 let progress = aggregate
                     .percentage_downloaded()
                     .map(|percentage| format!("{percentage:.1}%"))
@@ -332,7 +340,8 @@ fn draw_download_table(
 
                 let mut header_spans = vec![
                     Span::raw(format!(
-                        "  Batch: {} ({}/{}) | ",
+                        "  {} Batch: {} ({}/{}) | ",
+                        collapse_marker,
                         group.name,
                         children.len(),
                         group.child_gids.len()
@@ -356,31 +365,33 @@ fn draw_download_table(
                         .style(group_style),
                 );
 
-                for download in children.iter().copied() {
-                    if Some(download.gid.as_str()) == selected_gid {
-                        selected_row_index = Some(rows.len());
+                if !batch_collapsed {
+                    for download in children.iter().copied() {
+                        if Some(download.gid.as_str()) == selected_gid {
+                            selected_row_index = Some(rows.len());
+                        }
+
+                        let added = if show_added {
+                            format_relative_time(state.first_seen_at(&download.gid), &now)
+                        } else {
+                            String::new()
+                        };
+
+                        rows.push(download_row(
+                            download,
+                            DownloadRowOptions {
+                                added: &added,
+                                show_added,
+                                selected_gid,
+                                show_progress,
+                                show_speed,
+                                show_remaining,
+                                is_marked: state.is_marked(&download.gid),
+                                is_batch_child: true,
+                            },
+                            theme,
+                        ));
                     }
-
-                    let added = if show_added {
-                        format_relative_time(state.first_seen_at(&download.gid), &now)
-                    } else {
-                        String::new()
-                    };
-
-                    rows.push(download_row(
-                        download,
-                        DownloadRowOptions {
-                            added: &added,
-                            show_added,
-                            selected_gid,
-                            show_progress,
-                            show_speed,
-                            show_remaining,
-                            is_marked: state.is_marked(&download.gid),
-                            is_batch_child: true,
-                        },
-                        theme,
-                    ));
                 }
             }
 

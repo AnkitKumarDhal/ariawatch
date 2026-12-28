@@ -117,6 +117,19 @@ pub(super) fn handle(
             ui.redraw_needed = true;
         }
 
+        KeyCode::Enter if ui.focused_pane == DashboardPane::Queue => {
+            let selected_batch = state
+                .selected_batch_group()
+                .map(|group| (group.id, group.name.clone()));
+
+            if let Some((group_id, group_name)) = selected_batch {
+                let collapsed = state.toggle_batch_group(group_id);
+                let action = if collapsed { "Collapsed" } else { "Expanded" };
+                ui.status_message = format!("{action} batch '{group_name}'");
+                ui.redraw_needed = true;
+            }
+        }
+
         KeyCode::Down | KeyCode::Char('j') if ui.focused_pane == DashboardPane::Filters => {
             state.select_next_filter();
             ui.redraw_needed = true;

@@ -238,6 +238,7 @@ pub struct AppState {
     first_seen_at: HashMap<String, String>,
     filter: QueueFilter,
     collapsed_groups: HashSet<QueueGroup>,
+    collapsed_batch_groups: HashSet<i64>,
     marked_gids: HashSet<String>,
     search_query: String,
     sort_mode: QueueSortMode,
@@ -253,6 +254,7 @@ impl AppState {
             first_seen_at: HashMap::new(),
             filter: QueueFilter::All,
             collapsed_groups: HashSet::new(),
+            collapsed_batch_groups: HashSet::new(),
             marked_gids: HashSet::new(),
             search_query: String::new(),
             sort_mode: QueueSortMode::default(),
@@ -260,6 +262,15 @@ impl AppState {
     }
 
     pub fn replace_batch_groups(&mut self, batch_groups: Vec<BatchGroup>) {
+        let active_group_ids = batch_groups
+            .iter()
+            .filter(|group| !group.is_removed())
+            .map(|group| group.id)
+            .collect::<HashSet<_>>();
+
+        self.collapsed_batch_groups
+            .retain(|id| active_group_ids.contains(id));
+
         self.batch_groups = batch_groups;
         self.ensure_selection_visible();
     }
@@ -460,11 +471,13 @@ impl AppState {
                 } => {
                     items.push(QueueEntryId::Batch(group.id));
 
-                    items.extend(
-                        children
-                            .into_iter()
-                            .map(|download| QueueEntryId::Download(download.gid.clone())),
-                    );
+                    if !self.collapsed_batch_groups.contains(&group.id) {
+                        items.extend(
+                            children
+                                .into_iter()
+                                .map(|download| QueueEntryId::Download(download.gid.clone())),
+                        );
+                    }
                 }
             }
         }
@@ -645,6 +658,7 @@ impl AppState {
         replacement.sort_mode = self.sort_mode;
         replacement.removed_gids = self.removed_gids.clone();
         replacement.collapsed_groups = self.collapsed_groups.clone();
+        replacement.collapsed_batch_groups = self.collapsed_batch_groups.clone();
 
         for download in downloads {
             if !replacement.is_removed_gid(&download.gid) {
@@ -744,6 +758,22 @@ impl AppState {
     pub fn expand_all_groups(&mut self) {
         self.collapsed_groups.clear();
         self.ensure_selection_visible();
+    }
+
+    pub fn is_batch_collapsed(&self, group_id: i64) -> bool {
+        self.collapsed_batch_groups.contains(&group_id)
+    }
+
+    pub fn toggle_batch_group(&mut self, group_id: i64) -> bool {
+        let collapsed = if self.collapsed_batch_groups.remove(&group_id) {
+            false
+        } else {
+            self.collapsed_batch_groups.insert(group_id);
+            true
+        };
+
+        self.ensure_selection_visible();
+        collapsed
     }
 
     pub fn sort_mode(&self) -> QueueSortMode {
@@ -2228,5 +2258,126 @@ mod tests {
         state.select_previous();
 
         assert_eq!(state.selected_entry_id(), Some(&QueueEntryId::Batch(1)));
+    }
+
+    #[test]
+    fn collapsing_batch_hides_children_but_keeps_parent_navigable() {
+        let mut state = AppState::new();
+
+        state.replace_batch_groups(vec![BatchGroup {
+            id: 1,
+            name: String::from("test-batch"),
+            created_at: String::from("2026-12-25 12:00:00"),
+            removed_at: None,
+            child_gids: vec![String::from("active"), String::from("paused")],
+        }]);
+
+        state
+            .add_download(make_download_with_status(
+                "active",
+                "active.zip",
+                Status::Active,
+            ))
+            .unwrap();
+
+        state
+            .add_download(make_download_with_status(
+                "paused",
+                "paused.zip",
+                Status::Paused,
+            ))
+            .unwrap();
+
+        assert_eq!(
+            state.visible_queue_items(),
+            vec![
+                QueueEntryId::Batch(1),
+                QueueEntryId::Download(String::from("active")),
+                QueueEntryId::Download(String::from("paused")),
+            ]
+        );
+
+        // Collapse the batch.
+        assert!(state.toggle_batch_group(1));
+        assert!(state.is_batch_collapsed(1));
+
+        assert_eq!(state.visible_queue_items(), vec![QueueEntryId::Batch(1)]);
+
+        // The parent must remain selected and navigable.
+        assert_eq!(state.selected_entry_id(), Some(&QueueEntryId::Batch(1)));
+
+        state.select_next();
+
+        assert_eq!(state.selected_entry_id(), Some(&QueueEntryId::Batch(1)));
+
+        // Expand the batch again.
+        assert!(!state.toggle_batch_group(1));
+        assert!(!state.is_batch_collapsed(1));
+
+        assert_eq!(
+            state.visible_queue_items(),
+            vec![
+                QueueEntryId::Batch(1),
+                QueueEntryId::Download(String::from("active")),
+                QueueEntryId::Download(String::from("paused")),
+            ]
+        );
+    }
+
+    #[test]
+    fn collapsed_batch_state_survives_snapshot_replacement() {
+        let mut state = AppState::new();
+
+        state.replace_batch_groups(vec![BatchGroup {
+            id: 1,
+            name: String::from("test-batch"),
+            created_at: String::from("2026-12-25 12:00:00"),
+            removed_at: None,
+            child_gids: vec![String::from("active"), String::from("paused")],
+        }]);
+
+        state
+            .add_download(make_download_with_status(
+                "active",
+                "active.zip",
+                Status::Active,
+            ))
+            .unwrap();
+
+        state
+            .add_download(make_download_with_status(
+                "paused",
+                "paused.zip",
+                Status::Paused,
+            ))
+            .unwrap();
+
+        state.toggle_batch_group(1);
+
+        state
+            .replace_downloads(vec![
+                make_download_with_status("active", "active-updated.zip", Status::Active),
+                make_download_with_status("paused", "paused-updated.zip", Status::Paused),
+            ])
+            .unwrap();
+
+        assert!(state.is_batch_collapsed(1));
+
+        assert_eq!(state.visible_queue_items(), vec![QueueEntryId::Batch(1)]);
+
+        assert_eq!(state.selected_entry_id(), Some(&QueueEntryId::Batch(1)));
+
+        // Removing the group should also remove its collapse state.
+        state.replace_batch_groups(Vec::new());
+
+        assert!(!state.is_batch_collapsed(1));
+
+        assert_eq!(
+            state.visible_queue_items(),
+            vec![
+                QueueEntryId::Download(String::from("active")),
+                QueueEntryId::Download(String::from("paused")),
+            ]
+        );
     }
 }
