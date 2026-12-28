@@ -233,7 +233,7 @@ fn compare_queue_entry_order(
 pub struct AppState {
     downloads: Vec<Download>,
     batch_groups: Vec<BatchGroup>,
-    selected_gid: Option<String>,
+    selected_entry: Option<QueueEntryId>,
     removed_gids: HashSet<String>,
     first_seen_at: HashMap<String, String>,
     filter: QueueFilter,
@@ -248,7 +248,7 @@ impl AppState {
         Self {
             downloads: Vec::new(),
             batch_groups: Vec::new(),
-            selected_gid: None,
+            selected_entry: None,
             removed_gids: HashSet::new(),
             first_seen_at: HashMap::new(),
             filter: QueueFilter::All,
@@ -278,13 +278,27 @@ impl AppState {
     }
 
     fn selected_gid(&self) -> Option<&str> {
-        self.selected_gid.as_deref()
+        match self.selected_entry.as_ref() {
+            Some(QueueEntryId::Download(gid)) => Some(gid),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn selected_entry_id(&self) -> Option<&QueueEntryId> {
+        self.selected_entry.as_ref()
     }
 
     pub fn selected_download(&self) -> Option<&Download> {
-        self.downloads
-            .iter()
-            .find(|download| Some(download.gid.as_str()) == self.selected_gid())
+        let gid = self.selected_gid()?;
+        self.downloads.iter().find(|download| download.gid == gid)
+    }
+
+    pub fn selected_batch_group(&self) -> Option<&BatchGroup> {
+        let Some(QueueEntryId::Batch(id)) = self.selected_entry.as_ref() else {
+            return None;
+        };
+
+        self.active_batch_groups().find(|group| group.id == *id)
     }
 
     pub fn is_marked(&self, gid: &str) -> bool {
@@ -427,8 +441,8 @@ impl AppState {
         entries
     }
 
-    pub fn visible_downloads(&self) -> impl Iterator<Item = &Download> + '_ {
-        let mut visible_downloads = Vec::new();
+    pub(crate) fn visible_queue_items(&self) -> Vec<QueueEntryId> {
+        let mut items = Vec::new();
 
         for entry in self.queue_entries() {
             match entry.kind {
@@ -437,17 +451,25 @@ impl AppState {
                         .collapsed_groups
                         .contains(&QueueGroup::from_status(download.status))
                     {
-                        visible_downloads.push(download);
+                        items.push(QueueEntryId::Download(download.gid.clone()));
                     }
                 }
 
-                QueueEntryKind::Batch { children, .. } => {
-                    visible_downloads.extend(children);
+                QueueEntryKind::Batch {
+                    group, children, ..
+                } => {
+                    items.push(QueueEntryId::Batch(group.id));
+
+                    items.extend(
+                        children
+                            .into_iter()
+                            .map(|download| QueueEntryId::Download(download.gid.clone())),
+                    );
                 }
             }
         }
 
-        visible_downloads.into_iter()
+        items
     }
 
     pub fn filter_count(&self, filter: QueueFilter) -> usize {
@@ -500,75 +522,55 @@ impl AppState {
     }
 
     fn ensure_selection_visible(&mut self) {
+        let visible = self.visible_queue_items();
         let current_is_visible = self
-            .selected_gid()
-            .is_some_and(|gid| self.visible_downloads().any(|download| download.gid == gid));
+            .selected_entry
+            .as_ref()
+            .is_some_and(|selected| visible.contains(selected));
 
         if current_is_visible {
             return;
         }
 
-        let next_gid = self
-            .visible_downloads()
-            .next()
-            .map(|download| download.gid.clone());
-
-        self.selected_gid = next_gid;
+        self.selected_entry = visible.into_iter().next();
     }
 
     pub fn select_next(&mut self) {
-        let visible = self.visible_downloads().collect::<Vec<_>>();
+        let visible = self.visible_queue_items();
 
         if visible.is_empty() {
-            self.selected_gid = None;
+            self.selected_entry = None;
             return;
         }
 
-        let next_index = match visible
-            .iter()
-            .position(|download| Some(download.gid.as_str()) == self.selected_gid())
-        {
-            Some(index) => (index + 1) % visible.len(),
-            None => self
-                .selected_download()
-                .map(|download| queue_status_rank(download.status))
-                .and_then(|current_rank| {
-                    visible
-                        .iter()
-                        .position(|download| queue_status_rank(download.status) > current_rank)
-                })
-                .unwrap_or(0),
-        };
+        let next_index = self
+            .selected_entry
+            .as_ref()
+            .and_then(|selected| visible.iter().position(|entry| entry == selected))
+            .map(|index| (index + 1) % visible.len())
+            .unwrap_or(0);
 
-        self.selected_gid = Some(visible[next_index].gid.clone());
+        self.selected_entry = Some(visible[next_index].clone());
     }
 
     pub fn select_previous(&mut self) {
-        let visible = self.visible_downloads().collect::<Vec<_>>();
+        let visible = self.visible_queue_items();
 
         if visible.is_empty() {
-            self.selected_gid = None;
+            self.selected_entry = None;
             return;
         }
 
-        let previous_index = match visible
-            .iter()
-            .position(|download| Some(download.gid.as_str()) == self.selected_gid())
+        let previous_index = match self
+            .selected_entry
+            .as_ref()
+            .and_then(|selected| visible.iter().position(|entry| entry == selected))
         {
-            Some(0) => visible.len() - 1,
+            Some(0) | None => visible.len() - 1,
             Some(index) => index - 1,
-            None => self
-                .selected_download()
-                .map(|download| queue_status_rank(download.status))
-                .and_then(|current_rank| {
-                    visible
-                        .iter()
-                        .rposition(|download| queue_status_rank(download.status) < current_rank)
-                })
-                .unwrap_or(visible.len() - 1),
         };
 
-        self.selected_gid = Some(visible[previous_index].gid.clone());
+        self.selected_entry = Some(visible[previous_index].clone());
     }
 
     // Reject a download if its GID is already tracked
@@ -599,14 +601,14 @@ impl AppState {
             .position(|download| download.gid.as_str() == gid)
             .ok_or_else(|| format!("Download {gid} is not tracked"))?;
 
-        let was_selected = self.selected_gid.as_deref() == Some(gid);
+        let was_selected = matches!(self.selected_entry.as_ref(), Some(QueueEntryId::Download(selected_gid)) if selected_gid == gid);
 
         self.downloads.remove(index);
         self.first_seen_at.remove(gid);
         self.marked_gids.remove(gid);
 
         if was_selected {
-            self.selected_gid = None;
+            self.selected_entry = None;
         }
 
         self.ensure_selection_visible();
@@ -635,7 +637,7 @@ impl AppState {
 
     // Replace the tracked list with a fresh validated snapshot
     pub fn replace_downloads(&mut self, downloads: Vec<Download>) -> Result<(), String> {
-        let selected_gid = self.selected_gid.clone();
+        let selected_entry = self.selected_entry.clone();
         let mut replacement = Self::new();
         replacement.batch_groups = self.batch_groups.clone();
         replacement.filter = self.filter();
@@ -662,18 +664,16 @@ impl AppState {
             }
         }
 
-        if let Some(gid) = selected_gid
-            && replacement
-                .visible_downloads()
-                .any(|download| download.gid == gid)
+        if let Some(entry) = selected_entry
+            && replacement.visible_queue_items().contains(&entry)
         {
-            replacement.selected_gid = Some(gid)
+            replacement.selected_entry = Some(entry)
         }
 
         replacement.ensure_selection_visible();
 
         self.downloads = replacement.downloads;
-        self.selected_gid = replacement.selected_gid;
+        self.selected_entry = replacement.selected_entry;
         self.first_seen_at = replacement.first_seen_at;
         self.marked_gids = replacement.marked_gids;
 
@@ -1150,7 +1150,10 @@ mod tests {
         state.set_filter(QueueFilter::Paused);
 
         assert_eq!(state.selected_gid(), Some("paused"));
-        assert_eq!(state.visible_downloads().count(), 1);
+        assert_eq!(
+            state.visible_queue_items(),
+            vec![QueueEntryId::Download(String::from("paused"))]
+        );
     }
 
     #[test]
@@ -1243,7 +1246,10 @@ mod tests {
         assert!(state.toggle_group(QueueGroup::Active));
 
         assert_eq!(state.filtered_downloads().count(), 2);
-        assert_eq!(state.visible_downloads().count(), 1);
+        assert_eq!(
+            state.visible_queue_items(),
+            vec![QueueEntryId::Download(String::from("waiting"))]
+        );
 
         assert_eq!(
             state
@@ -1268,10 +1274,13 @@ mod tests {
             .unwrap();
 
         assert!(state.toggle_group(QueueGroup::Active));
-        assert_eq!(state.visible_downloads().count(), 0);
+        assert!(state.visible_queue_items().is_empty());
 
         assert!(!state.toggle_group(QueueGroup::Active));
-        assert_eq!(state.visible_downloads().count(), 1);
+        assert_eq!(
+            state.visible_queue_items(),
+            vec![QueueEntryId::Download(String::from("active"))]
+        );
         assert!(!state.is_group_collapsed(QueueGroup::Active));
     }
 
@@ -1292,11 +1301,11 @@ mod tests {
         state.toggle_group(QueueGroup::Waiting);
 
         assert_eq!(
-            state
-                .visible_downloads()
-                .map(|download| download.gid.as_str())
-                .collect::<Vec<_>>(),
-            vec!["active", "paused"]
+            state.visible_queue_items(),
+            vec![
+                QueueEntryId::Download(String::from("active")),
+                QueueEntryId::Download(String::from("paused"))
+            ]
         );
 
         state.select_next();
@@ -1328,7 +1337,7 @@ mod tests {
 
         assert!(state.is_group_collapsed(QueueGroup::Active));
         assert_eq!(state.filtered_downloads().count(), 1);
-        assert_eq!(state.visible_downloads().count(), 0);
+        assert!(state.visible_queue_items().is_empty());
     }
 
     #[test]
@@ -1351,7 +1360,7 @@ mod tests {
         state.toggle_group(QueueGroup::Waiting);
         state.select_next();
 
-        assert_eq!(state.selected_gid(), Some("paused"));
+        assert_eq!(state.selected_gid(), Some("active"));
     }
 
     #[test]
@@ -1374,7 +1383,7 @@ mod tests {
         state.toggle_group(QueueGroup::Waiting);
         state.select_previous();
 
-        assert_eq!(state.selected_gid(), Some("active"));
+        assert_eq!(state.selected_gid(), Some("paused"));
     }
 
     #[test]
@@ -1402,11 +1411,8 @@ mod tests {
         assert_eq!(state.selected_gid(), Some("active"));
 
         assert_eq!(
-            state
-                .visible_downloads()
-                .map(|download| download.gid.as_str())
-                .collect::<Vec<_>>(),
-            vec!["active"]
+            state.visible_queue_items(),
+            vec![QueueEntryId::Download(String::from("active"))]
         );
     }
 
@@ -1573,7 +1579,10 @@ mod tests {
         state.set_search_query(String::from("beta"));
 
         assert_eq!(state.selected_gid(), Some("b"));
-        assert_eq!(state.visible_downloads().count(), 1);
+        assert_eq!(
+            state.visible_queue_items(),
+            vec![QueueEntryId::Download(String::from("b"))]
+        );
     }
 
     #[test]
@@ -1849,28 +1858,25 @@ mod tests {
 
         state.sort_queue();
 
-        assert_eq!(
-            state
-                .visible_downloads()
-                .map(|download| download.gid.as_str())
-                .collect::<Vec<_>>(),
-            vec!["first", "third", "second"]
-        );
+        assert_eq!(state.selected_entry_id(), Some(&QueueEntryId::Batch(1)));
+        assert!(state.selected_download().is_none());
 
+        state.select_next();
         assert_eq!(state.selected_gid(), Some("first"));
 
         state.select_next();
         assert_eq!(state.selected_gid(), Some("third"));
-
         state.toggle_group(QueueGroup::Paused);
 
         // Batch children remain visible even when their status group is collapsed.
         assert_eq!(
-            state
-                .visible_downloads()
-                .map(|download| download.gid.as_str())
-                .collect::<Vec<_>>(),
-            vec!["first", "third", "second"]
+            state.visible_queue_items(),
+            vec![
+                QueueEntryId::Batch(1),
+                QueueEntryId::Download(String::from("first")),
+                QueueEntryId::Download(String::from("third")),
+                QueueEntryId::Download(String::from("second")),
+            ]
         );
     }
 
@@ -1917,15 +1923,17 @@ mod tests {
         state.set_filter(QueueFilter::Active);
 
         assert_eq!(
-            state
-                .visible_downloads()
-                .map(|download| download.gid.as_str())
-                .collect::<Vec<_>>(),
-            vec!["active", "waiting", "paused"]
+            state.visible_queue_items(),
+            vec![
+                QueueEntryId::Batch(1),
+                QueueEntryId::Download(String::from("active")),
+                QueueEntryId::Download(String::from("waiting")),
+                QueueEntryId::Download(String::from("paused")),
+            ]
         );
 
         // The paused child remains visible as a sibling of the matching active child.
-        assert_eq!(state.selected_gid(), Some("paused"));
+        assert_eq!(state.selected_entry_id(), Some(&QueueEntryId::Batch(1)));
 
         state.select_next();
 
@@ -1959,6 +1967,9 @@ mod tests {
         }
 
         state.set_filter(QueueFilter::Active);
+        state.select_next();
+        state.select_next();
+        state.select_next();
 
         assert_eq!(state.selected_gid(), Some("paused"));
 
@@ -1973,11 +1984,13 @@ mod tests {
         assert_eq!(state.selected_gid(), Some("paused"));
 
         assert_eq!(
-            state
-                .visible_downloads()
-                .map(|download| download.gid.as_str())
-                .collect::<Vec<_>>(),
-            vec!["active", "waiting", "paused"]
+            state.visible_queue_items(),
+            vec![
+                QueueEntryId::Batch(1),
+                QueueEntryId::Download(String::from("active")),
+                QueueEntryId::Download(String::from("waiting")),
+                QueueEntryId::Download(String::from("paused")),
+            ]
         );
     }
 
@@ -2009,7 +2022,10 @@ mod tests {
 
         state.set_filter(QueueFilter::Active);
 
-        state.select_previous();
+        // Move from the parent to the first matching child, then to a sibling.
+        state.select_next();
+        state.select_next();
+
         assert_eq!(state.selected_gid(), Some("waiting"));
 
         state.replace_batch_groups(Vec::new());
@@ -2155,6 +2171,62 @@ mod tests {
         state.set_filter(QueueFilter::Completed);
 
         assert!(state.queue_entries().is_empty());
-        assert_eq!(state.visible_downloads().count(), 0);
+        assert!(state.visible_queue_items().is_empty());
+    }
+
+    #[test]
+    fn batch_parent_and_children_are_distinct_selectable_entries() {
+        let mut state = AppState::new();
+
+        state.replace_batch_groups(vec![BatchGroup {
+            id: 1,
+            name: String::from("test-batch"),
+            created_at: String::from("2026-12-25 12:00:00"),
+            removed_at: None,
+            child_gids: vec![String::from("active"), String::from("paused")],
+        }]);
+
+        state
+            .add_download(make_download_with_status(
+                "active",
+                "active.zip",
+                Status::Active,
+            ))
+            .unwrap();
+
+        state
+            .add_download(make_download_with_status(
+                "paused",
+                "paused.zip",
+                Status::Paused,
+            ))
+            .unwrap();
+
+        // The batch parent is the first selectable queue entry.
+        assert_eq!(state.selected_entry_id(), Some(&QueueEntryId::Batch(1)));
+
+        assert!(state.selected_download().is_none());
+        assert_eq!(state.selected_batch_group().map(|group| group.id), Some(1));
+
+        // Enter the first child.
+        state.select_next();
+
+        assert_eq!(state.selected_gid(), Some("active"));
+        assert!(state.selected_batch_group().is_none());
+
+        // Move to the second child.
+        state.select_next();
+
+        assert_eq!(state.selected_gid(), Some("paused"));
+
+        // Move back to the first child.
+        state.select_previous();
+
+        assert_eq!(state.selected_gid(), Some("active"));
+
+        // Move back to the batch parent.
+        state.select_previous();
+
+        assert_eq!(state.selected_entry_id(), Some(&QueueEntryId::Batch(1)));
     }
 }

@@ -2,7 +2,7 @@ use std::path::Path;
 
 use crate::{
     app_state::AppState,
-    domain::status::Status,
+    domain::{batch::BatchGroup, status::Status},
     ui::{
         InspectorTab, Theme,
         formatting::{format_bytes, format_duration},
@@ -206,6 +206,79 @@ fn draw_files(
     frame.render_widget(Paragraph::new(lines), area);
 }
 
+fn draw_batch_overview(
+    frame: &mut Frame<'_>,
+    details_area: Rect,
+    gauge_area: Rect,
+    group: &BatchGroup,
+    state: &AppState,
+    theme: &Theme,
+) {
+    let aggregate = group.aggregate(state.downloads());
+    let summary = group.status_summary(state.downloads());
+
+    let available_count = group
+        .child_gids
+        .iter()
+        .filter(|gid| {
+            state
+                .downloads()
+                .iter()
+                .any(|download| download.gid.as_str() == gid.as_str())
+        })
+        .count();
+
+    let status = summary
+        .representative_status
+        .map(|status| status.label())
+        .unwrap_or("Unknown");
+
+    let mut details = vec![
+        Line::from(format!(
+            "Items: {available_count}/{}  |  Status: {status}",
+            group.child_gids.len()
+        )),
+        Line::from(format!(
+            "Downloaded: {} / {}",
+            format_bytes(aggregate.downloaded),
+            format_bytes(aggregate.size)
+        )),
+        Line::from(format!(
+            "Download: {}/s  |  Upload: {}/s",
+            format_bytes(aggregate.download_speed),
+            format_bytes(aggregate.upload_speed)
+        )),
+    ];
+
+    if summary.error_count > 0 {
+        details.push(Line::from(Span::styled(
+            format!("Failed children: {}", summary.error_count),
+            Style::default()
+                .fg(theme.error)
+                .add_modifier(Modifier::BOLD),
+        )));
+    }
+
+    frame.render_widget(
+        Paragraph::new(details).style(Style::default().fg(theme.ansi[ANSI_WHITE])),
+        details_area,
+    );
+
+    let progress = aggregate.percentage_downloaded();
+    let ratio = progress.unwrap_or(0.0).clamp(0.0, 100.0) / 100.0;
+
+    let label = progress
+        .map(|percent| format!("{percent:.1}%"))
+        .unwrap_or_else(|| String::from("N/A"));
+
+    let gauge = Gauge::default()
+        .gauge_style(Style::default().fg(theme.progress))
+        .ratio(ratio)
+        .label(label);
+
+    frame.render_widget(gauge, gauge_area);
+}
+
 pub(super) fn draw(
     frame: &mut Frame<'_>,
     area: Rect,
@@ -216,9 +289,11 @@ pub(super) fn draw(
     theme: &Theme,
 ) {
     let selected_download = state.selected_download();
+    let selected_batch = state.selected_batch_group();
 
     let details_title = selected_download
         .map(|download| format!(" Inspector: {} ", download.name))
+        .or_else(|| selected_batch.map(|group| format!(" Inspector: {} ", group.name)))
         .unwrap_or_else(|| String::from(" Inspector "));
 
     let border_color = if focused { theme.accent } else { theme.border };
@@ -244,13 +319,21 @@ pub(super) fn draw(
     draw_inspector_tabs(frame, inspector_sections[0], inspector_tab, focused, theme);
 
     if inspector_tab == InspectorTab::Files {
-        draw_files(
-            frame,
-            inspector_sections[1],
-            state,
-            selected_file_index,
-            theme,
-        );
+        if selected_batch.is_some() {
+            frame.render_widget(
+                Paragraph::new("Select an individual batch child to inspect its files.")
+                    .style(Style::default().fg(theme.muted)),
+                inspector_sections[1],
+            );
+        } else {
+            draw_files(
+                frame,
+                inspector_sections[1],
+                state,
+                selected_file_index,
+                theme,
+            );
+        }
         return;
     }
 
@@ -398,10 +481,19 @@ pub(super) fn draw(
             .ratio(ratio)
             .label(label);
         frame.render_widget(gauge, details_sections[1]);
+    } else if let Some(group) = selected_batch {
+        draw_batch_overview(
+            frame,
+            details_sections[0],
+            details_sections[1],
+            group,
+            state,
+            theme,
+        );
     } else {
         frame.render_widget(
             Paragraph::new(Span::styled(
-                "No downloads to inspect yet.",
+                "Select a download or batch group to inspect.",
                 Style::default().fg(theme.muted),
             )),
             details_sections[0],

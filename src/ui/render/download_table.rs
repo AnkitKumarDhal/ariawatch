@@ -1,7 +1,7 @@
 use std::{collections::HashSet, time::SystemTime};
 
 use crate::{
-    app_state::{AppState, QueueEntryKind, QueueFilter, QueueGroup},
+    app_state::{AppState, QueueEntryId, QueueEntryKind, QueueFilter, QueueGroup},
     domain::{download::Download, status::Status},
     ui::{
         Theme,
@@ -264,6 +264,8 @@ fn draw_download_table(
             .add_modifier(Modifier::BOLD),
     );
 
+    let selected_entry = state.selected_entry_id();
+
     let selected_gid = state
         .selected_download()
         .map(|download| download.gid.as_str());
@@ -300,18 +302,13 @@ fn draw_download_table(
                     format_bytes(aggregate.upload_speed)
                 );
 
-                let selected_in_batch = selected_gid.is_some_and(|gid| {
-                    group
-                        .child_gids
-                        .iter()
-                        .any(|child_gid| child_gid.as_str() == gid)
-                });
+                let parent_is_selected = selected_entry == Some(&QueueEntryId::Batch(group.id));
 
-                if selected_in_batch {
+                if parent_is_selected {
                     selected_row_index = Some(rows.len());
                 }
 
-                let group_style = if selected_in_batch {
+                let group_style = if parent_is_selected {
                     theme.selected_style()
                 } else {
                     Style::default()

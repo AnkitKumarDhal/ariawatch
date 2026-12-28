@@ -26,20 +26,6 @@ fn operation_targets(state: &AppState) -> Vec<(String, Status)> {
         return Vec::new();
     };
 
-    if let Some(group) = state.batch_group_for_gid(&selected.gid) {
-        return group
-            .child_gids
-            .iter()
-            .filter_map(|gid| {
-                state
-                    .downloads()
-                    .iter()
-                    .find(|download| download.gid == *gid)
-                    .map(|download| (download.gid.clone(), download.status))
-            })
-            .collect();
-    }
-
     vec![(selected.gid.clone(), selected.status)]
 }
 
@@ -47,7 +33,11 @@ fn pause_resume_targets(state: &AppState, backend: &dyn DownloadBackend, pause: 
     let targets = operation_targets(state);
 
     if targets.is_empty() {
-        return String::from("No download selected");
+        return if state.selected_batch_group().is_some() {
+            String::from("Select a batch child for individual pause/resume")
+        } else {
+            String::from("No download selected")
+        };
     }
 
     let total = targets.len();
@@ -179,8 +169,10 @@ pub(super) fn handle(
                 } else {
                     String::from("Unmarked download")
                 };
+            } else if state.selected_batch_group().is_some() {
+                ui.status_message = String::from("Select a batch child to mark it individually");
             } else {
-                ui.status_message = String::from("No download selected")
+                ui.status_message = String::from("No download selected");
             }
 
             ui.redraw_needed = true
@@ -262,8 +254,12 @@ pub(super) fn handle(
 
         KeyCode::Char('g') if ui.focused_pane == DashboardPane::Queue => {
             let selected_group = state
-                .selected_download()
-                .and_then(|download| state.batch_group_for_gid(&download.gid))
+                .selected_batch_group()
+                .or_else(|| {
+                    state
+                        .selected_download()
+                        .and_then(|download| state.batch_group_for_gid(&download.gid))
+                })
                 .cloned();
 
             match selected_group {
@@ -360,7 +356,9 @@ pub(super) fn handle(
                     });
                 }
 
-                if downloads.is_empty() {
+                if downloads.is_empty() && state.selected_batch_group().is_some() {
+                    ui.status_message = String::from("Select a batch child for individual removal")
+                } else if downloads.is_empty() {
                     ui.status_message = String::from("No download selected")
                 } else {
                     ui.pending_removal = Some(PendingRemoval {
@@ -385,7 +383,13 @@ pub(super) fn handle(
                     ui.status_message = String::from("No file entries available for this download");
                 }
 
-                None => ui.status_message = String::from("No download selected"),
+                None => {
+                    ui.status_message = if state.selected_batch_group().is_some() {
+                        String::from("Select a batch child to inspect its files")
+                    } else {
+                        String::from("No download selected")
+                    }
+                }
             }
 
             ui.redraw_needed = true;
@@ -420,4 +424,69 @@ pub(super) fn handle(
     }
 
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::operation_targets;
+    use crate::{
+        app_state::AppState,
+        domain::{batch::BatchGroup, download::Download, status::Status},
+    };
+
+    fn make_download(gid: &str, status: Status) -> Download {
+        Download {
+            gid: gid.to_owned(),
+            name: format!("{gid}.zip"),
+            size: 1024,
+            downloaded: 0,
+            speed: 0,
+            status,
+            files: Vec::new(),
+            torrent: None,
+            directory: None,
+            source_url: None,
+            error_message: None,
+        }
+    }
+
+    #[test]
+    fn batch_child_operations_target_only_selected_child() {
+        let mut state = AppState::new();
+
+        state.replace_batch_groups(vec![BatchGroup {
+            id: 1,
+            name: String::from("test-batch"),
+            created_at: String::from("2026-12-25 12:00:00"),
+            removed_at: None,
+            child_gids: vec![String::from("active"), String::from("paused")],
+        }]);
+
+        state
+            .add_download(make_download("active", Status::Active))
+            .unwrap();
+
+        state
+            .add_download(make_download("paused", Status::Paused))
+            .unwrap();
+
+        // The batch parent is not an individual download.
+        assert!(operation_targets(&state).is_empty());
+
+        // Selecting the first child targets only that child.
+        state.select_next();
+
+        assert_eq!(
+            operation_targets(&state),
+            vec![(String::from("active"), Status::Active)]
+        );
+
+        // Selecting the second child also targets only that child.
+        state.select_next();
+
+        assert_eq!(
+            operation_targets(&state),
+            vec![(String::from("paused"), Status::Paused)]
+        );
+    }
 }
