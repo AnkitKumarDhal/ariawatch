@@ -114,13 +114,15 @@ pub(super) fn draw(frame: &mut Frame<'_>, context: DrawContext<'_>) {
     more_info::draw(
         frame,
         sections[2],
-        state,
-        inspector_focused,
-        inspector_tab,
-        inspector_file_selection,
-        session_log,
-        session_log_scroll,
-        theme,
+        more_info::InspectorDrawContext {
+            state,
+            focused: inspector_focused,
+            inspector_tab,
+            selected_file_index: inspector_file_selection,
+            session_log,
+            session_log_scroll,
+            theme,
+        },
     );
     footer::draw(
         frame,

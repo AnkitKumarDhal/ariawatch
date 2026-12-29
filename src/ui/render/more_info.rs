@@ -358,17 +358,27 @@ fn draw_session_log(
     frame.render_widget(Paragraph::new(lines), area);
 }
 
-pub(super) fn draw(
-    frame: &mut Frame<'_>,
-    area: Rect,
-    state: &AppState,
-    focused: bool,
-    inspector_tab: InspectorTab,
-    selected_file_index: usize,
-    session_log: &[SessionLogEntry],
-    session_log_scroll: usize,
-    theme: &Theme,
-) {
+pub(super) struct InspectorDrawContext<'a> {
+    pub(super) state: &'a AppState,
+    pub(super) focused: bool,
+    pub(super) inspector_tab: InspectorTab,
+    pub(super) selected_file_index: usize,
+    pub(super) session_log: &'a [SessionLogEntry],
+    pub(super) session_log_scroll: usize,
+    pub(super) theme: &'a Theme,
+}
+
+pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, context: InspectorDrawContext<'_>) {
+    let InspectorDrawContext {
+        state,
+        focused,
+        inspector_tab,
+        selected_file_index,
+        session_log,
+        session_log_scroll,
+        theme,
+    } = context;
+
     let selected_download = state.selected_download();
     let selected_batch = state.selected_batch_group();
 
