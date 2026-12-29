@@ -42,7 +42,7 @@ fn dialog_block(theme: &Theme) -> Block<'static> {
         .borders(Borders::ALL)
         .border_style(Style::default().fg(theme.border))
         .shadow(
-            Shadow::light_shade()
+            Shadow::medium_shade()
                 .style(Style::default().fg(theme.border))
                 .offset(Offset::new(2, 1)),
         )
