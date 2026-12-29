@@ -214,7 +214,18 @@ impl AddDownloadForm {
         self.active_field
     }
 
+    fn clear_numeric_selection(&mut self) {
+        match self.active_field {
+            2 => self.max_download_limit.cancel_selection(),
+            3 => self.max_connections_per_server.cancel_selection(),
+            4 => self.split.cancel_selection(),
+            _ => {}
+        }
+    }
+
     pub(super) fn cycle_focus(&mut self, reverse: bool) {
+        self.clear_numeric_selection();
+
         self.active_field = if reverse {
             (self.active_field + 5) % 6
         } else {
@@ -1118,5 +1129,41 @@ mod add_download_form_tests {
         );
         form.active_input_mut().insert_str("-edited");
         assert_eq!(form.output_filename(), "archive.zip-edited");
+    }
+
+    #[test]
+    fn numeric_selection_is_cleared_on_blur_and_restored_on_focus() {
+        let mut form = AddDownloadForm::new(DownloadDefaults::default());
+
+        // Focus max download speed.
+        form.cycle_focus(false);
+        form.cycle_focus(false);
+
+        assert!(form.max_download_limit.is_selecting());
+
+        // Moving to connections clears the previous selection.
+        form.cycle_focus(false);
+
+        assert!(!form.max_download_limit.is_selecting());
+        assert!(form.max_connections_per_server.is_selecting());
+
+        // Moving to split clears the connections selection.
+        form.cycle_focus(false);
+
+        assert!(!form.max_connections_per_server.is_selecting());
+        assert!(form.split.is_selecting());
+
+        // Moving to filename clears the split selection.
+        form.cycle_focus(false);
+
+        assert!(!form.split.is_selecting());
+
+        // Returning to max download speed selects its value again.
+        for _ in 0..3 {
+            form.cycle_focus(false);
+        }
+
+        assert_eq!(form.focused_field(), 2);
+        assert!(form.max_download_limit.is_selecting());
     }
 }
