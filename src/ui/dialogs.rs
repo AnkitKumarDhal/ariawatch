@@ -12,7 +12,7 @@ use crate::{
 };
 use ratatui::{
     Frame,
-    layout::{Alignment, Constraint, Direction, Layout, Rect},
+    layout::{Alignment, Constraint, Direction, Flex, Layout, Rect},
     style::{Modifier, Style},
     text::{Line, Span},
     widgets::{
@@ -22,54 +22,18 @@ use ratatui::{
 use ratatui_textarea::TextArea;
 
 // layout of the central box that shows the quit options
-fn centered_rect(percent_x: u16, percent_y: u16, area: Rect) -> Rect {
-    let vertical_padding = (100 - percent_y) / 2;
-    let horizontal_padding = (100 - percent_x) / 2;
-
-    let vertical = Layout::default()
+fn centered_rect(horizontal: Constraint, vertical: Constraint, area: Rect) -> Rect {
+    let vertical_area = Layout::default()
         .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Percentage(vertical_padding),
-            Constraint::Percentage(percent_y),
-            Constraint::Percentage(100 - vertical_padding - percent_y),
-        ])
-        .split(area);
+        .constraints([vertical])
+        .flex(Flex::Center)
+        .split(area)[0];
 
-    let horizontal = Layout::default()
+    Layout::default()
         .direction(Direction::Horizontal)
-        .constraints([
-            Constraint::Percentage(horizontal_padding),
-            Constraint::Percentage(percent_x),
-            Constraint::Percentage(100 - horizontal_padding - percent_x),
-        ])
-        .split(vertical[1]);
-
-    horizontal[1]
-}
-
-// auto-height adjustment rectangle
-fn centered_rect_with_height(percent_x: u16, height: u16, area: Rect) -> Rect {
-    let width = (u32::from(area.width) * u32::from(percent_x) / 100) as u16;
-    let height = height.min(area.height);
-
-    Rect::new(
-        area.x + area.width.saturating_sub(width) / 2,
-        area.y + area.height.saturating_sub(height) / 2,
-        width,
-        height,
-    )
-}
-
-fn centered_rect_fixed_width(width: u16, height: u16, area: Rect) -> Rect {
-    let width = width.min(area.width);
-    let height = height.min(area.height);
-
-    Rect::new(
-        area.x + area.width.saturating_sub(width) / 2,
-        area.y + area.height.saturating_sub(height) / 2,
-        width,
-        height,
-    )
+        .constraints([horizontal])
+        .flex(Flex::Center)
+        .split(vertical_area)[0]
 }
 
 // this just draws the thing above
@@ -89,7 +53,11 @@ pub(super) fn draw_exit_dialog(frame: &mut Frame<'_>, selected: usize, theme: &T
     let content_lines = 1 + prompt_lines + 1 + option_lines;
     let dialog_height = (content_lines + 3) as u16;
 
-    let area = centered_rect_with_height(40, dialog_height, frame.area());
+    let area = centered_rect(
+        Constraint::Percentage(40),
+        Constraint::Length(dialog_height),
+        frame.area(),
+    );
     frame.render_widget(Clear, area);
 
     let option_label_width = "[C / Esc] Cancel".len();
@@ -182,7 +150,11 @@ pub(super) fn draw_add_dialog(
     theme: &Theme,
 ) {
     // A fixed maximum width prevents the form from becoming enormous on ultrawide terminals.
-    let area = centered_rect_fixed_width(112, 21, frame.area());
+    let area = centered_rect(
+        Constraint::Length(112),
+        Constraint::Length(21),
+        frame.area(),
+    );
     frame.render_widget(Clear, area);
 
     let block = Block::default()
@@ -550,7 +522,11 @@ pub(super) fn draw_directory_picker_dialog(
     picker: &mut DirectoryPicker,
     theme: &Theme,
 ) {
-    let area = centered_rect(72, 75, frame.area());
+    let area = centered_rect(
+        Constraint::Percentage(72),
+        Constraint::Percentage(75),
+        frame.area(),
+    );
     frame.render_widget(Clear, area);
 
     let title = match picker.mode() {
@@ -660,7 +636,11 @@ pub(super) fn draw_directory_picker_dialog(
 
 // draws the search dialog
 pub(super) fn draw_search_dialog(frame: &mut Frame<'_>, input: &TextArea<'_>, theme: &Theme) {
-    let area = centered_rect(60, 32, frame.area());
+    let area = centered_rect(
+        Constraint::Percentage(60),
+        Constraint::Percentage(32),
+        frame.area(),
+    );
     frame.render_widget(Clear, area);
 
     let block = Block::default()
@@ -707,7 +687,11 @@ pub(super) fn draw_remove_dialog(
     delete_files: bool,
     theme: &Theme,
 ) {
-    let area = centered_rect(50, if download_count > 1 { 44 } else { 28 }, frame.area());
+    let area = centered_rect(
+        Constraint::Percentage(50),
+        Constraint::Percentage(if download_count > 1 { 44 } else { 28 }),
+        frame.area(),
+    );
     frame.render_widget(Clear, area);
 
     let title = match (download_count > 1, delete_files) {
@@ -789,7 +773,11 @@ pub(super) fn draw_history_dialog(
     selected_index: usize,
     theme: &Theme,
 ) {
-    let area = centered_rect(86, 76, frame.area());
+    let area = centered_rect(
+        Constraint::Percentage(86),
+        Constraint::Percentage(76),
+        frame.area(),
+    );
     frame.render_widget(Clear, area);
 
     let block = Block::default()
@@ -894,7 +882,11 @@ pub(super) fn draw_torrent_selection_dialog(
     selection: &TorrentSelection,
     theme: &Theme,
 ) {
-    let area = centered_rect(88, 80, frame.area());
+    let area = centered_rect(
+        Constraint::Percentage(88),
+        Constraint::Percentage(80),
+        frame.area(),
+    );
     frame.render_widget(Clear, area);
 
     let block = Block::default()
@@ -1007,7 +999,11 @@ pub(super) fn draw_torrent_prep_dialog(
     preparation: &TorrentPreparation,
     theme: &Theme,
 ) {
-    let area = centered_rect(62, 36, frame.area());
+    let area = centered_rect(
+        Constraint::Percentage(62),
+        Constraint::Percentage(36),
+        frame.area(),
+    );
     frame.render_widget(Clear, area);
 
     let spinner_frames = ["|", "/", "-", "\\"];
@@ -1080,7 +1076,11 @@ pub(super) fn draw_download_files_dialog(
     selected_index: usize,
     theme: &Theme,
 ) {
-    let area = centered_rect(88, 80, frame.area());
+    let area = centered_rect(
+        Constraint::Percentage(88),
+        Constraint::Percentage(80),
+        frame.area(),
+    );
     frame.render_widget(Clear, area);
 
     let title = format!(
@@ -1189,7 +1189,11 @@ pub(super) fn draw_download_files_dialog(
 }
 
 pub(super) fn draw_help_dialog(frame: &mut Frame<'_>, managed_mode: bool, theme: &Theme) {
-    let area = centered_rect_with_height(86, 20, frame.area());
+    let area = centered_rect(
+        Constraint::Percentage(86),
+        Constraint::Length(20),
+        frame.area(),
+    );
     frame.render_widget(Clear, area);
 
     let block = Block::default()
