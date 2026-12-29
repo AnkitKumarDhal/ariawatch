@@ -1188,6 +1188,129 @@ pub(super) fn draw_download_files_dialog(
     );
 }
 
+pub(super) fn draw_help_dialog(frame: &mut Frame<'_>, managed_mode: bool, theme: &Theme) {
+    let area = centered_rect_with_height(86, 20, frame.area());
+    frame.render_widget(Clear, area);
+
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(theme.border))
+        .title(" Keyboard Shortcuts ")
+        .title_alignment(Alignment::Center)
+        .title_style(
+            Style::default()
+                .fg(theme.accent)
+                .add_modifier(Modifier::BOLD),
+        );
+
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+
+    let sections = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Min(0), Constraint::Length(1)])
+        .split(inner);
+
+    let columns = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([Constraint::Percentage(50), Constraint::Percentage(50)])
+        .split(sections[0]);
+
+    let heading = |label: &str| {
+        Line::from(Span::styled(
+            label.to_owned(),
+            Style::default()
+                .fg(theme.accent)
+                .add_modifier(Modifier::BOLD),
+        ))
+    };
+
+    let shortcut = |key: &str, description: &str| {
+        Line::from(vec![
+            Span::styled(
+                format!("{key:<16}"),
+                Style::default()
+                    .fg(theme.success)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::raw(description.to_owned()),
+        ])
+    };
+
+    // Left: queue controls.
+    let mut queue_lines = vec![
+        heading("QUEUE"),
+        shortcut("↑/↓  j/k", "Move selection"),
+        shortcut("Space", "Mark / unmark"),
+        shortcut("u", "Clear marks"),
+        shortcut("Enter", "Toggle batch group"),
+        shortcut("/", "Search downloads"),
+        shortcut("s / S", "Cycle sort mode"),
+        shortcut("p / r", "Pause / resume"),
+        shortcut("P / R", "Pause / resume all"),
+        shortcut("x", "Remove selected"),
+    ];
+
+    if managed_mode {
+        queue_lines.push(shortcut("X", "Remove + delete files"));
+    }
+
+    queue_lines.extend([
+        shortcut("g", "Ungroup batch"),
+        shortcut("PgUp/Dn", "Page navigation"),
+        shortcut("Ctrl+D/U", "Half-page navigation"),
+    ]);
+
+    // Right: application, filters and inspector.
+    let application_lines = vec![
+        heading("APPLICATION"),
+        shortcut("?", "Open help"),
+        shortcut("Tab / Shift+Tab", "Switch panes"),
+        shortcut("a", "Add download"),
+        shortcut("h", "Download history"),
+        shortcut("f", "Open selected files"),
+        shortcut("L", "Open session log"),
+        shortcut(
+            "q",
+            if managed_mode {
+                "Exit options"
+            } else {
+                "Quit AriaWatch"
+            },
+        ),
+        heading("FILTERS"),
+        shortcut("↑/↓  j/k", "Change filter"),
+        shortcut("[ / ]", "Previous / next filter"),
+        heading("INSPECTOR"),
+        shortcut("← / →", "Switch tabs"),
+        shortcut("Files: j/k", "Select file"),
+        shortcut("Log: j/k", "Scroll entries"),
+        shortcut("PgUp/Dn", "Page scroll"),
+        shortcut("Home/End", "Oldest / newest"),
+    ];
+
+    frame.render_widget(
+        Paragraph::new(queue_lines)
+            .style(Style::default().fg(theme.muted))
+            .wrap(Wrap { trim: false }),
+        columns[0],
+    );
+
+    frame.render_widget(
+        Paragraph::new(application_lines)
+            .style(Style::default().fg(theme.muted))
+            .wrap(Wrap { trim: false }),
+        columns[1],
+    );
+
+    frame.render_widget(
+        Paragraph::new("Esc / ? / q: close help")
+            .alignment(Alignment::Center)
+            .style(Style::default().fg(theme.muted)),
+        sections[1],
+    );
+}
+
 #[cfg(test)]
 mod directory_picker_scroll_tests {
     use super::directory_picker_list;

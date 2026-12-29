@@ -15,7 +15,7 @@ use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, Gauge, Paragraph},
+    widgets::{Block, Borders, Gauge, Paragraph, Tabs},
 };
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
@@ -79,37 +79,27 @@ fn draw_inspector_tabs(
     focused: bool,
     theme: &Theme,
 ) {
-    let mut spans = Vec::new();
+    let selected_index = InspectorTab::ALL
+        .iter()
+        .position(|tab| *tab == active_tab)
+        .unwrap_or(0);
 
-    for (index, tab) in InspectorTab::ALL.iter().copied().enumerate() {
-        if index > 0 {
-            spans.push(Span::styled(
-                format!(" {} ", theme.symbols.separator),
-                Style::default().fg(theme.muted),
-            ));
-        }
+    let highlight_style = if focused {
+        theme.selected_style()
+    } else {
+        Style::default()
+            .fg(theme.accent)
+            .add_modifier(Modifier::BOLD | Modifier::UNDERLINED)
+    };
 
-        let style = if tab == active_tab {
-            let style = Style::default().fg(theme.accent);
+    let tabs = Tabs::new(InspectorTab::ALL.map(|tab| tab.label()))
+        .select(selected_index)
+        .style(Style::default().fg(theme.muted))
+        .highlight_style(highlight_style)
+        .divider("│")
+        .padding(" ", " ");
 
-            if focused {
-                style.add_modifier(Modifier::BOLD)
-            } else {
-                style
-            }
-        } else {
-            Style::default().fg(theme.muted)
-        };
-
-        spans.push(Span::styled(format!(" {} ", tab.label()), style));
-    }
-
-    spans.push(Span::styled(
-        "  Left/Right: switch",
-        Style::default().fg(theme.muted),
-    ));
-
-    frame.render_widget(Paragraph::new(Line::from(spans)), area);
+    frame.render_widget(tabs, area);
 }
 
 fn visible_file_range(

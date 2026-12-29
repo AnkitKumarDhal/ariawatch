@@ -19,6 +19,16 @@ mod removal;
 mod search;
 mod torrent_selection;
 
+fn handle_help_dialog_key(key: KeyCode, ui: &mut LoopState) {
+    match key {
+        KeyCode::Esc | KeyCode::Char('?') | KeyCode::Char('q') | KeyCode::Char('Q') => {
+            ui.show_help_dialog = false;
+            ui.redraw_needed = true;
+        }
+        _ => {}
+    }
+}
+
 pub(super) fn handle_key(
     key: KeyEvent,
     ui: &mut LoopState,
@@ -32,7 +42,9 @@ pub(super) fn handle_key(
         return None;
     }
 
-    if ui.directory_picker.is_some() {
+    if ui.show_help_dialog {
+        handle_help_dialog_key(key.code, ui);
+    } else if ui.directory_picker.is_some() {
         directory_picker::handle(key, ui);
     } else if ui.pending_torrent_selection.is_some() {
         torrent_selection::handle(key, ui, workers.torrent);
@@ -95,5 +107,54 @@ pub(super) fn operation_feedback(
             logging::error(&format!("{action_name} failed: {error}"));
             format!("{action_name} failed; see logs")
         }
+    }
+}
+
+#[cfg(test)]
+mod help_dialog_tests {
+    use super::{LoopState, handle_help_dialog_key};
+    use crossterm::event::KeyCode;
+
+    fn open_help() -> LoopState {
+        let mut ui = LoopState::new();
+        ui.show_help_dialog = true;
+        ui
+    }
+
+    #[test]
+    fn escape_closes_help_dialog() {
+        let mut ui = open_help();
+
+        handle_help_dialog_key(KeyCode::Esc, &mut ui);
+
+        assert!(!ui.show_help_dialog);
+        assert!(ui.redraw_needed);
+    }
+
+    #[test]
+    fn question_mark_closes_help_dialog() {
+        let mut ui = open_help();
+
+        handle_help_dialog_key(KeyCode::Char('?'), &mut ui);
+
+        assert!(!ui.show_help_dialog);
+    }
+
+    #[test]
+    fn q_closes_help_dialog_without_triggering_dashboard_exit() {
+        let mut ui = open_help();
+
+        handle_help_dialog_key(KeyCode::Char('q'), &mut ui);
+
+        assert!(!ui.show_help_dialog);
+    }
+
+    #[test]
+    fn unrelated_keys_do_not_close_help_dialog() {
+        let mut ui = open_help();
+
+        handle_help_dialog_key(KeyCode::Char('a'), &mut ui);
+
+        assert!(ui.show_help_dialog);
     }
 }

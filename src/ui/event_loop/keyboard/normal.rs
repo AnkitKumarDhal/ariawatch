@@ -155,8 +155,8 @@ fn queue_visible_rows(state: &AppState) -> usize {
         .map(|(_, height)| height)
         .unwrap_or(24);
 
-    // header: 3 rows, inspector: variable, footer: 3 rows
-    usize::from(terminal_height.saturating_sub(9 + inspector_height)).max(1)
+    // header: 3 rows, inspector: variable, footer: 1 rows
+    usize::from(terminal_height.saturating_sub(8 + inspector_height)).max(1)
 }
 
 fn inspector_visible_rows(state: &AppState) -> usize {
@@ -182,6 +182,11 @@ pub(super) fn handle(
     history: &mut HistoryStore,
 ) -> Option<ExitChoice> {
     match key.code {
+        KeyCode::Char('?') => {
+            ui.show_help_dialog = true;
+            ui.redraw_needed = true;
+        }
+
         KeyCode::Char('L') => {
             ui.focused_pane = DashboardPane::Inspector;
             ui.inspector_tab = InspectorTab::SessionLog;

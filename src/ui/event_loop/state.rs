@@ -40,6 +40,7 @@ pub(super) struct LoopState {
     pub(super) inspector_file_selection: usize,
     pub(super) directory_picker: Option<DirectoryPicker>,
     pub(super) download_defaults: DownloadDefaults,
+    pub(super) show_help_dialog: bool,
     pub(super) inspector_tab: InspectorTab,
     pub(super) session_log_scroll: usize,
     last_logged_status_message: Option<String>,
@@ -71,9 +72,10 @@ impl LoopState {
             inspector_file_gid: None,
             directory_picker: None,
             download_defaults: DownloadDefaults::default(),
+            show_help_dialog: false,
+            inspector_tab: InspectorTab::Overview,
             session_log_scroll: 0,
             last_logged_status_message: None,
-            inspector_tab: InspectorTab::Overview,
         }
     }
 

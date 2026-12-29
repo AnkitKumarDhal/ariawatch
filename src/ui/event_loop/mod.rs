@@ -415,6 +415,7 @@ pub(super) fn run(
                             status_message: &ui.status_message,
                             managed_mode,
                             show_exit_dialog: ui.show_exit_dialog,
+                            show_help_dialog: ui.show_help_dialog,
                             selected_exit_option: ui.selected_exit_option,
                             add_input: ui.add_input.as_ref(),
                             source_preview: &ui.source_preview,

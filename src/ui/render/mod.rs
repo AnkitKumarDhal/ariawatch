@@ -16,7 +16,10 @@ use crate::{
     ui::{
         AddDownloadForm, DirectoryPicker, InspectorTab, SourcePreview, Theme, TorrentPreparation,
         TorrentSelection,
-        dialogs::{draw_directory_picker_dialog, draw_download_files_dialog, draw_search_dialog},
+        dialogs::{
+            draw_directory_picker_dialog, draw_download_files_dialog, draw_help_dialog,
+            draw_search_dialog,
+        },
     },
 };
 use ratatui::{
@@ -30,6 +33,7 @@ pub(super) struct DrawContext<'a> {
     pub(super) status_message: &'a str,
     pub(super) managed_mode: bool,
     pub(super) show_exit_dialog: bool,
+    pub(super) show_help_dialog: bool,
     pub(super) selected_exit_option: usize,
     pub(super) add_input: Option<&'a AddDownloadForm>,
     pub(super) source_preview: &'a SourcePreview,
@@ -59,6 +63,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, context: DrawContext<'_>) {
         status_message,
         managed_mode,
         show_exit_dialog,
+        show_help_dialog,
         selected_exit_option,
         add_input,
         source_preview,
@@ -95,7 +100,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, context: DrawContext<'_>) {
             Constraint::Length(3),
             Constraint::Min(0),
             Constraint::Length(info_height),
-            Constraint::Length(2),
+            Constraint::Length(1),
         ])
         .split(frame.area());
 
@@ -106,7 +111,6 @@ pub(super) fn draw(frame: &mut Frame<'_>, context: DrawContext<'_>) {
         state,
         queue_filter_focused,
         queue_focused,
-        managed_mode,
         theme,
     ); // Download table content
 
@@ -181,5 +185,9 @@ pub(super) fn draw(frame: &mut Frame<'_>, context: DrawContext<'_>) {
 
     if show_file_list && let Some(download) = state.selected_download() {
         draw_download_files_dialog(frame, download, file_list_selection, theme);
+    }
+
+    if show_help_dialog {
+        draw_help_dialog(frame, managed_mode, theme);
     }
 }
