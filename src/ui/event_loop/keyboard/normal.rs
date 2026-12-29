@@ -15,6 +15,7 @@ use ratatui::style::Style;
 use ratatui_textarea::TextArea;
 
 fn operation_targets(state: &AppState) -> Vec<(String, Status)> {
+    // explicitly marked selection takes priority over cursor selection
     if state.marked_count() > 0 {
         return state
             .marked_downloads()
@@ -22,6 +23,22 @@ fn operation_targets(state: &AppState) -> Vec<(String, Status)> {
             .collect();
     }
 
+    // selecting a batch parent targets every child within it
+    if let Some(group) = state.selected_batch_group() {
+        return group
+            .child_gids
+            .iter()
+            .filter_map(|gid| {
+                state
+                    .downloads()
+                    .iter()
+                    .find(|download| download.gid == *gid)
+                    .map(|download| (download.gid.clone(), download.status))
+            })
+            .collect();
+    }
+
+    // selecting an individual download targets only that download
     let Some(selected) = state.selected_download() else {
         return Vec::new();
     };
@@ -29,12 +46,50 @@ fn operation_targets(state: &AppState) -> Vec<(String, Status)> {
     vec![(selected.gid.clone(), selected.status)]
 }
 
+fn toggle_selected_batch_marks(state: &mut AppState) -> Option<String> {
+    let child_gids = state.selected_batch_group()?.child_gids.clone();
+
+    // Only include downloads that are currently tracked.
+    let available_gids = child_gids
+        .into_iter()
+        .filter(|gid| {
+            state
+                .downloads()
+                .iter()
+                .any(|download| download.gid == *gid)
+        })
+        .collect::<Vec<_>>();
+
+    if available_gids.is_empty() {
+        return Some(String::from("No available downloads in selected batch"));
+    }
+
+    // If every child is marked, unmark the whole batch.
+    // Otherwise, make sure every child is marked.
+    let unmark_all = available_gids.iter().all(|gid| state.is_marked(gid));
+
+    for gid in &available_gids {
+        if unmark_all || !state.is_marked(gid) {
+            state.toggle_mark(gid);
+        }
+    }
+
+    let action = if unmark_all { "Unmarked" } else { "Marked" };
+    let noun = if available_gids.len() == 1 {
+        "download"
+    } else {
+        "downloads"
+    };
+
+    Some(format!("{action} {} batch {noun}", available_gids.len()))
+}
+
 fn pause_resume_targets(state: &AppState, backend: &dyn DownloadBackend, pause: bool) -> String {
     let targets = operation_targets(state);
 
     if targets.is_empty() {
         return if state.selected_batch_group().is_some() {
-            String::from("Select a batch child for individual pause/resume")
+            String::from("No available downloads in selected batch")
         } else {
             String::from("No download selected")
         };
@@ -171,19 +226,19 @@ pub(super) fn handle(
         }
 
         KeyCode::Char(' ') if ui.focused_pane == DashboardPane::Queue => {
-            let selected_gid = state
+            if let Some(message) = toggle_selected_batch_marks(state) {
+                ui.status_message = message;
+            } else if let Some(gid) = state
                 .selected_download()
-                .map(|download| download.gid.clone());
-
-            if let Some(gid) = selected_gid {
+                .map(|download| download.gid.clone())
+            {
                 let marked = state.toggle_mark(&gid).unwrap_or(false);
+
                 ui.status_message = if marked {
                     String::from("Marked download")
                 } else {
                     String::from("Unmarked download")
                 };
-            } else if state.selected_batch_group().is_some() {
-                ui.status_message = String::from("Select a batch child to mark it individually");
             } else {
                 ui.status_message = String::from("No download selected");
             }
@@ -370,7 +425,7 @@ pub(super) fn handle(
                 }
 
                 if downloads.is_empty() && state.selected_batch_group().is_some() {
-                    ui.status_message = String::from("Select a batch child for individual removal")
+                    ui.status_message = String::from("No available downloads in selected batch")
                 } else if downloads.is_empty() {
                     ui.status_message = String::from("No download selected")
                 } else {
@@ -445,6 +500,7 @@ mod tests {
     use crate::{
         app_state::AppState,
         domain::{batch::BatchGroup, download::Download, status::Status},
+        ui::event_loop::keyboard::normal::toggle_selected_batch_marks,
     };
 
     fn make_download(gid: &str, status: Status) -> Download {
@@ -464,7 +520,7 @@ mod tests {
     }
 
     #[test]
-    fn batch_child_operations_target_only_selected_child() {
+    fn batch_parent_targets_all_children_and_children_target_individually() {
         let mut state = AppState::new();
 
         state.replace_batch_groups(vec![BatchGroup {
@@ -483,8 +539,14 @@ mod tests {
             .add_download(make_download("paused", Status::Paused))
             .unwrap();
 
-        // The batch parent is not an individual download.
-        assert!(operation_targets(&state).is_empty());
+        // The batch parent targets both tracked children.
+        assert_eq!(
+            operation_targets(&state),
+            vec![
+                (String::from("active"), Status::Active),
+                (String::from("paused"), Status::Paused),
+            ]
+        );
 
         // Selecting the first child targets only that child.
         state.select_next();
@@ -500,6 +562,98 @@ mod tests {
         assert_eq!(
             operation_targets(&state),
             vec![(String::from("paused"), Status::Paused)]
+        );
+    }
+
+    #[test]
+    fn batch_parent_toggles_marks_for_all_children() {
+        let mut state = AppState::new();
+
+        state.replace_batch_groups(vec![BatchGroup {
+            id: 1,
+            name: String::from("test-batch"),
+            created_at: String::from("2026-12-25 12:00:00"),
+            removed_at: None,
+            child_gids: vec![String::from("active"), String::from("paused")],
+        }]);
+
+        state
+            .add_download(make_download("active", Status::Active))
+            .unwrap();
+
+        state
+            .add_download(make_download("paused", Status::Paused))
+            .unwrap();
+
+        // Marking the parent marks every tracked child.
+        assert_eq!(
+            toggle_selected_batch_marks(&mut state).as_deref(),
+            Some("Marked 2 batch downloads")
+        );
+
+        assert!(state.is_marked("active"));
+        assert!(state.is_marked("paused"));
+        assert_eq!(state.marked_count(), 2);
+
+        // Marking the parent again unmarks every child.
+        assert_eq!(
+            toggle_selected_batch_marks(&mut state).as_deref(),
+            Some("Unmarked 2 batch downloads")
+        );
+
+        assert!(!state.is_marked("active"));
+        assert!(!state.is_marked("paused"));
+        assert_eq!(state.marked_count(), 0);
+
+        // A partially marked batch becomes fully marked.
+        state.toggle_mark("active");
+
+        assert_eq!(
+            toggle_selected_batch_marks(&mut state).as_deref(),
+            Some("Marked 2 batch downloads")
+        );
+
+        assert!(state.is_marked("active"));
+        assert!(state.is_marked("paused"));
+        assert_eq!(state.marked_count(), 2);
+    }
+
+    #[test]
+    fn marked_downloads_take_priority_over_selected_batch_parent() {
+        let mut state = AppState::new();
+
+        state.replace_batch_groups(vec![BatchGroup {
+            id: 1,
+            name: String::from("test-batch"),
+            created_at: String::from("2026-12-25 12:00:00"),
+            removed_at: None,
+            child_gids: vec![String::from("active"), String::from("paused")],
+        }]);
+
+        state
+            .add_download(make_download("active", Status::Active))
+            .unwrap();
+
+        state
+            .add_download(make_download("paused", Status::Paused))
+            .unwrap();
+
+        state
+            .add_download(make_download("standalone", Status::Waiting))
+            .unwrap();
+
+        // The batch parent is initially selected.
+        assert_eq!(
+            state.selected_entry_id(),
+            Some(&crate::app_state::QueueEntryId::Batch(1))
+        );
+
+        // An explicitly marked download takes priority.
+        state.toggle_mark("standalone");
+
+        assert_eq!(
+            operation_targets(&state),
+            vec![(String::from("standalone"), Status::Waiting)]
         );
     }
 }
