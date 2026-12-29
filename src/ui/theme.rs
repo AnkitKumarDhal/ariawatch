@@ -38,6 +38,9 @@ pub(super) struct Symbols {
     pub(super) separator: &'static str,
     pub(super) up_down: &'static str,
     pub(super) icon_gap: &'static str,
+
+    pub(super) download_arrow: &'static str,
+    pub(super) upload_arrow: &'static str,
 }
 
 const UNICODE_SYMBOLS: Symbols = Symbols {
@@ -58,6 +61,9 @@ const UNICODE_SYMBOLS: Symbols = Symbols {
     separator: "·",
     up_down: "↑/↓",
     icon_gap: "\u{2002}",
+
+    download_arrow: "↓",
+    upload_arrow: "↑",
 };
 
 const ASCII_SYMBOLS: Symbols = Symbols {
@@ -78,6 +84,9 @@ const ASCII_SYMBOLS: Symbols = Symbols {
     separator: "|",
     up_down: "Up/Down",
     icon_gap: " ",
+
+    download_arrow: "v",
+    upload_arrow: "^",
 };
 
 #[derive(Debug, Clone, Copy)]
@@ -583,6 +592,8 @@ mod tests {
             symbols.separator,
             symbols.up_down,
             symbols.icon_gap,
+            symbols.download_arrow,
+            symbols.upload_arrow,
         ];
 
         assert!(
@@ -595,6 +606,8 @@ mod tests {
         assert_eq!(symbols.file, "[F]");
         assert_eq!(symbols.group_collapsed, "+");
         assert_eq!(symbols.group_expanded, "-");
+        assert_eq!(symbols.download_arrow, "v");
+        assert_eq!(symbols.upload_arrow, "^");
     }
 
     #[test]
@@ -606,5 +619,7 @@ mod tests {
         assert_eq!(symbols.group_collapsed, "▸");
         assert_eq!(symbols.group_expanded, "▾");
         assert_eq!(symbols.folder, "󰉋");
+        assert_eq!(symbols.download_arrow, "↓");
+        assert_eq!(symbols.upload_arrow, "↑");
     }
 }

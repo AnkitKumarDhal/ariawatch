@@ -45,9 +45,13 @@ pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, state: &AppState, theme: &
     let download_label = format!("{}/s", format_bytes(download_speed));
     let upload_label = format!("{}/s", format_bytes(upload_speed));
 
-    let speed_width = format!("DL {download_label} | UL {upload_label}")
-        .len()
-        .min(usize::from(inner.width)) as u16;
+    let download_indicator = theme.symbols.download_arrow;
+    let upload_indicator = theme.symbols.upload_arrow;
+
+    let speed_text =
+        format!("{download_indicator} DL {download_label} | {upload_indicator} UL {upload_label} ");
+
+    let speed_width = speed_text.chars().count().min(usize::from(inner.width)) as u16;
 
     let sections = Layout::default()
         .direction(Direction::Horizontal)
@@ -66,7 +70,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, state: &AppState, theme: &
 
     let speeds = Paragraph::new(Line::from(vec![
         Span::styled(
-            "DL ",
+            format!("{download_indicator} DL "),
             Style::default()
                 .fg(theme.success)
                 .add_modifier(Modifier::BOLD),
@@ -74,12 +78,13 @@ pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, state: &AppState, theme: &
         Span::styled(&download_label, Style::default().fg(theme.muted)),
         Span::raw(" | "),
         Span::styled(
-            "UL ",
+            format!("{upload_indicator} UL "),
             Style::default()
                 .fg(theme.accent)
                 .add_modifier(Modifier::BOLD),
         ),
         Span::styled(&upload_label, Style::default().fg(theme.muted)),
+        Span::raw(" "),
     ]))
     .alignment(Alignment::Right);
 
