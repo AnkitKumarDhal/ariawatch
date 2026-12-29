@@ -358,6 +358,9 @@ mod tests {
         assert_eq!(ui.inspector_tab, InspectorTab::Files);
 
         ui.cycle_inspector_tab(false);
+        assert_eq!(ui.inspector_tab, InspectorTab::SessionLog);
+
+        ui.cycle_inspector_tab(false);
         assert_eq!(ui.inspector_tab, InspectorTab::Overview);
     }
 
@@ -366,11 +369,12 @@ mod tests {
         let mut ui = LoopState::new();
 
         ui.cycle_inspector_tab(true);
+        assert_eq!(ui.inspector_tab, InspectorTab::SessionLog);
 
+        ui.cycle_inspector_tab(true);
         assert_eq!(ui.inspector_tab, InspectorTab::Files);
 
         ui.cycle_inspector_tab(true);
-
         assert_eq!(ui.inspector_tab, InspectorTab::Overview);
     }
 

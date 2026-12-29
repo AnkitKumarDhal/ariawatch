@@ -285,6 +285,10 @@ fn visible_log_range(
     scroll: usize,
     visible_rows: usize,
 ) -> std::ops::Range<usize> {
+    if entry_count == 0 || visible_rows == 0 {
+        return 0..0;
+    }
+
     let max_scroll = entry_count.saturating_sub(visible_rows);
     let scroll = scroll.min(max_scroll);
 

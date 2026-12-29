@@ -50,7 +50,7 @@ impl SessionLog {
         self.entries.push(SessionLogEntry {
             elapsed: started_at.elapsed(),
             level,
-            message: message.replace('\r', " ").replace('\n', " "),
+            message: message.replace(['\r', '\n'], " "),
         });
     }
 }
