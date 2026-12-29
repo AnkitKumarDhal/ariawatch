@@ -129,6 +129,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, context: DrawContext<'_>) {
         sections[3],
         state,
         status_message,
+        session_log.len(),
         managed_mode,
         theme,
     ); // Footer content
