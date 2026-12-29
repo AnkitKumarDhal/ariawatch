@@ -636,13 +636,13 @@ pub(super) fn draw_directory_picker_dialog(
     let instructions = match picker.mode() {
         PickerMode::Source => {
             format!(
-                "{}: select    Enter: open folder / choose file    Backspace: parent    Esc: cancel",
+                "{}: select    Enter: open/choose    l: enter    h/Backspace: parent    Esc: cancel",
                 theme.symbols.up_down
             )
         }
         PickerMode::Destination => {
             format!(
-                "{}: select    Enter: open folder    Tab: use this folder    Backspace: parent    Esc: cancel",
+                "{}: select    Enter/l: open    Tab: choose    h/Backspace: parent    Esc: cancel",
                 theme.symbols.up_down
             )
         }

@@ -495,7 +495,11 @@ impl AppState {
         self.selected_entry = visible.into_iter().next();
     }
 
-    pub fn select_next(&mut self) {
+    pub fn move_selection_by(&mut self, steps: usize, forward: bool) {
+        if steps == 0 {
+            return;
+        }
+
         let visible = self.visible_queue_items();
 
         if visible.is_empty() {
@@ -503,34 +507,31 @@ impl AppState {
             return;
         }
 
-        let next_index = self
+        let current_index = self
             .selected_entry
             .as_ref()
-            .and_then(|selected| visible.iter().position(|entry| entry == selected))
-            .map(|index| (index + 1) % visible.len())
-            .unwrap_or(0);
+            .and_then(|selected| visible.iter().position(|entry| entry == selected));
 
-        self.selected_entry = Some(visible[next_index].clone());
+        let start_index =
+            current_index.unwrap_or_else(|| if forward { visible.len() - 1 } else { 0 });
+
+        let offset = steps % visible.len();
+
+        let target_index = if forward {
+            (start_index + offset) % visible.len()
+        } else {
+            (start_index + visible.len() - offset) % visible.len()
+        };
+
+        self.selected_entry = Some(visible[target_index].clone());
+    }
+
+    pub fn select_next(&mut self) {
+        self.move_selection_by(1, true);
     }
 
     pub fn select_previous(&mut self) {
-        let visible = self.visible_queue_items();
-
-        if visible.is_empty() {
-            self.selected_entry = None;
-            return;
-        }
-
-        let previous_index = match self
-            .selected_entry
-            .as_ref()
-            .and_then(|selected| visible.iter().position(|entry| entry == selected))
-        {
-            Some(0) | None => visible.len() - 1,
-            Some(index) => index - 1,
-        };
-
-        self.selected_entry = Some(visible[previous_index].clone());
+        self.move_selection_by(1, false);
     }
 
     // Reject a download if its GID is already tracked
@@ -789,6 +790,36 @@ mod tests {
         assert_eq!(state.selected_gid(), Some("a"));
 
         state.select_previous();
+        assert_eq!(state.selected_gid(), Some("b"));
+    }
+
+    #[test]
+    fn selection_moves_by_multiple_entries_and_wraps() {
+        let mut state = AppState::new();
+
+        for (gid, name) in [
+            ("a", "first.zip"),
+            ("b", "second.zip"),
+            ("c", "third.zip"),
+            ("d", "fourth.zip"),
+        ] {
+            state.add_download(make_download(gid, name)).unwrap();
+        }
+
+        // Move forward by two entries.
+        state.move_selection_by(2, true);
+        assert_eq!(state.selected_gid(), Some("c"));
+
+        // Move backward by two entries.
+        state.move_selection_by(2, false);
+        assert_eq!(state.selected_gid(), Some("a"));
+
+        // Moving backward wraps around.
+        state.move_selection_by(1, false);
+        assert_eq!(state.selected_gid(), Some("d"));
+
+        // Multi-entry forward movement also wraps.
+        state.move_selection_by(2, true);
         assert_eq!(state.selected_gid(), Some("b"));
     }
 

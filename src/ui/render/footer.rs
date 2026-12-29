@@ -11,19 +11,19 @@ use ratatui::{
 fn shortcut_hint(width: u16, managed_mode: bool) -> &'static str {
     match (width, managed_mode) {
         (120.., true) => {
-            "Sp:mark u:clr /:find s:sort a:add h:hist f:files p/r:batch P/R:all x:rm X:del g:ungroup Tab q:exit"
+            "Sp:mark u:clr /:find s:sort ^D/U:half PgUp/Dn h:hist f:files p/r P/R:all x:rm X:del g:ungroup q:exit"
         }
         (120.., false) => {
-            "Sp:mark u:clr /:find s:sort a:add h:hist f:files p/r:batch P/R:all x:rm g:ungroup Tab q:quit"
+            "Sp:mark u:clr /:find s:sort ^D/U:half PgUp/Dn h:hist f:files p/r P/R:all x:rm g:ungroup q:quit"
         }
         (110.., true) => {
-            "Sp:mark u:clr /:find s:sort a:add h:hist p/r:batch P/R:all x:rm X:del Tab q:exit"
+            "Sp:mark u:clr /:find s:sort ^D/U:half PgUp/Dn a:add h:hist p/r P/R:all x:rm X:del q:exit"
         }
         (110.., false) => {
-            "Sp:mark u:clr /:find s:sort a:add h:hist p/r:batch P/R:all x:rm Tab q:quit"
+            "Sp:mark u:clr /:find s:sort ^D/U:half PgUp/Dn a:add h:hist p/r P/R:all x:rm q:quit"
         }
-        (80.., true) => "Sp:mark u:clr /:find s:sort p/r:batch [ ]:flt x:rm q:exit",
-        (80.., false) => "Sp:mark u:clr /:find s:sort p/r:batch [ ]:flt x:rm q:quit",
+        (80.., true) => "Sp:mark u:clr /:find s:sort ^D/U:half Pg p/r [ ]:flt q:exit",
+        (80.., false) => "Sp:mark u:clr /:find s:sort ^D/U:half Pg p/r [ ]:flt q:quit",
         (60.., true) => "Sp:mark /:find s:sort p/r x:rm q:exit",
         (60.., false) => "Sp:mark /:find s:sort p/r x:rm q:quit",
         (_, true) => "Sp /:find s:sort x:rm q:exit",
@@ -95,8 +95,10 @@ mod tests {
         assert!(text.contains("Sp:mark"));
         assert!(text.contains("/:find"));
         assert!(text.contains("s:sort"));
-        assert!(text.contains("p/r:batch"));
         assert!(text.ends_with("q:exit"));
+        assert!(text.contains("p/r"));
+        assert!(text.contains("^D/U:half"));
+        assert!(text.contains("Pg"));
     }
 
     #[test]
@@ -107,9 +109,11 @@ mod tests {
         assert!(hint.contains("/:find"));
         assert!(hint.contains("s:sort"));
         assert!(hint.contains("g:ungroup"));
-        assert!(hint.contains("p/r:batch"));
         assert!(!hint.contains("c:grp"));
         assert!(!hint.contains("C:all"));
+        assert!(hint.contains("^D/U:half"));
+        assert!(hint.contains("PgUp/Dn"));
+        assert!(hint.contains("g:ungroup"));
     }
 
     #[test]

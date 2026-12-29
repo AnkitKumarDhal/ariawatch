@@ -220,6 +220,19 @@ impl DirectoryPicker {
         }
     }
 
+    pub(super) fn enter_selected_directory(&mut self) -> Result<(), String> {
+        let selected_is_directory = self
+            .entries
+            .get(self.selected)
+            .is_some_and(|entry| entry.is_directory());
+
+        if selected_is_directory {
+            self.open_selected()?;
+        }
+
+        Ok(())
+    }
+
     // Destination mode chooses the directory currently being displayed.
     pub(super) fn select_current_directory(&self) -> Option<PathBuf> {
         if self.mode == PickerMode::Destination {
@@ -763,6 +776,35 @@ mod tests {
         ));
 
         assert_eq!(preview.source, parsed.value);
+
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn enter_selected_directory_only_opens_directories() {
+        let root = test_root();
+        let child = root.join("child");
+        let source = root.join("example.torrent");
+
+        fs::create_dir_all(&child).unwrap();
+        fs::write(&source, "torrent").unwrap();
+
+        let mut picker = DirectoryPicker::from_directory(root.clone(), PickerMode::Source).unwrap();
+
+        // First entry is the child directory.
+        picker.enter_selected_directory().unwrap();
+        assert_eq!(picker.current_directory(), Some(child.as_path()));
+
+        // Return to the parent. Its previous directory selection is restored.
+        picker.go_parent().unwrap();
+        picker.move_next();
+
+        // The next entry is the source file.
+        assert!(!picker.entries()[picker.selected_index()].is_directory());
+
+        // l must not select or open the source file.
+        picker.enter_selected_directory().unwrap();
+        assert_eq!(picker.current_directory(), Some(root.as_path()));
 
         fs::remove_dir_all(root).unwrap();
     }

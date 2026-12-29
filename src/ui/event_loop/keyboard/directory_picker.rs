@@ -44,6 +44,14 @@ pub(super) fn handle(key: KeyEvent, ui: &mut LoopState) {
             }
         }
 
+        KeyCode::Char('l') => {
+            if let Some(picker) = ui.directory_picker.as_mut()
+                && let Err(error) = picker.enter_selected_directory()
+            {
+                ui.status_message = error;
+            }
+        }
+
         KeyCode::Enter => {
             let result = ui
                 .directory_picker
@@ -77,7 +85,7 @@ pub(super) fn handle(key: KeyEvent, ui: &mut LoopState) {
             }
         }
 
-        KeyCode::Backspace => {
+        KeyCode::Char('h') | KeyCode::Backspace => {
             let result = ui
                 .directory_picker
                 .as_mut()

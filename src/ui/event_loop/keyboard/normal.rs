@@ -10,7 +10,7 @@ use crate::{
         event_loop::DashboardPane,
     },
 };
-use crossterm::event::{KeyCode, KeyEvent};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::style::Style;
 use ratatui_textarea::TextArea;
 
@@ -143,6 +143,22 @@ fn pause_resume_targets(state: &AppState, backend: &dyn DownloadBackend, pause: 
     message
 }
 
+fn queue_visible_rows(state: &AppState) -> usize {
+    // keep it consistent with the dashboard's inspector layout
+    let inspector_height = match state.selected_download() {
+        Some(download) if download.files.len() > 1 => 13,
+        Some(download) if download.torrent.is_some() => 12,
+        _ => 10,
+    };
+
+    let terminal_height = crossterm::terminal::size()
+        .map(|(_, height)| height)
+        .unwrap_or(24);
+
+    // header: 3 rows, inspector: variable, footer: 3 rows
+    usize::from(terminal_height.saturating_sub(9 + inspector_height)).max(1)
+}
+
 pub(super) fn handle(
     key: KeyEvent,
     ui: &mut LoopState,
@@ -244,6 +260,36 @@ pub(super) fn handle(
             }
 
             ui.redraw_needed = true
+        }
+
+        KeyCode::Char('d')
+            if ui.focused_pane == DashboardPane::Queue
+                && key.modifiers.contains(KeyModifiers::CONTROL) =>
+        {
+            let page_size = queue_visible_rows(state);
+            state.move_selection_by((page_size / 2).max(1), true);
+            ui.redraw_needed = true;
+        }
+
+        KeyCode::Char('u')
+            if ui.focused_pane == DashboardPane::Queue
+                && key.modifiers.contains(KeyModifiers::CONTROL) =>
+        {
+            let page_size = queue_visible_rows(state);
+            state.move_selection_by((page_size / 2).max(1), false);
+            ui.redraw_needed = true;
+        }
+
+        KeyCode::PageDown if ui.focused_pane == DashboardPane::Queue => {
+            let page_size = queue_visible_rows(state);
+            state.move_selection_by(page_size, true);
+            ui.redraw_needed = true;
+        }
+
+        KeyCode::PageUp if ui.focused_pane == DashboardPane::Queue => {
+            let page_size = queue_visible_rows(state);
+            state.move_selection_by(page_size, false);
+            ui.redraw_needed = true;
         }
 
         KeyCode::Char('u') if ui.focused_pane == DashboardPane::Queue => {
