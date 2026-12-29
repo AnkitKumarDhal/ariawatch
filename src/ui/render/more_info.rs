@@ -3,6 +3,7 @@ use std::path::Path;
 use crate::{
     app_state::AppState,
     domain::{batch::BatchGroup, status::Status},
+    logging::{SessionLogEntry, SessionLogLevel},
     ui::{
         InspectorTab, Theme,
         formatting::{format_bytes, format_duration},
@@ -279,6 +280,80 @@ fn draw_batch_overview(
     frame.render_widget(gauge, gauge_area);
 }
 
+fn visible_log_range(
+    entry_count: usize,
+    scroll: usize,
+    visible_rows: usize,
+) -> std::ops::Range<usize> {
+    let max_scroll = entry_count.saturating_sub(visible_rows);
+    let scroll = scroll.min(max_scroll);
+
+    let end = entry_count.saturating_sub(scroll);
+    let start = end.saturating_sub(visible_rows);
+
+    start..end
+}
+
+fn draw_session_log(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    entries: &[SessionLogEntry],
+    scroll: usize,
+    theme: &Theme,
+) {
+    if area.width == 0 || area.height == 0 {
+        return;
+    }
+
+    if entries.is_empty() {
+        frame.render_widget(
+            Paragraph::new("No messages in this session yet.")
+                .style(Style::default().fg(theme.muted)),
+            area,
+        );
+        return;
+    }
+
+    let visible_range = visible_log_range(entries.len(), scroll, usize::from(area.height));
+
+    let lines = entries[visible_range]
+        .iter()
+        .map(|entry| {
+            let (label, color) = match entry.level {
+                SessionLogLevel::Info => ("INFO", theme.muted),
+                SessionLogLevel::Warning => ("WARN", theme.warning),
+                SessionLogLevel::Error => ("ERROR", theme.error),
+                SessionLogLevel::Message => ("MSG", theme.accent),
+            };
+
+            let elapsed = entry.elapsed.as_secs();
+            let prefix = format!(
+                "+{:02}:{:02}:{:02} {:<5} ",
+                elapsed / 3600,
+                (elapsed / 60) % 60,
+                elapsed % 60,
+                label,
+            );
+
+            let message = truncate_to_width(
+                &entry.message,
+                usize::from(area.width).saturating_sub(UnicodeWidthStr::width(prefix.as_str())),
+                theme.symbols.ellipsis,
+            );
+
+            Line::from(vec![
+                Span::styled(
+                    prefix,
+                    Style::default().fg(color).add_modifier(Modifier::BOLD),
+                ),
+                Span::styled(message, Style::default().fg(theme.ansi[ANSI_WHITE])),
+            ])
+        })
+        .collect::<Vec<_>>();
+
+    frame.render_widget(Paragraph::new(lines), area);
+}
+
 pub(super) fn draw(
     frame: &mut Frame<'_>,
     area: Rect,
@@ -286,15 +361,21 @@ pub(super) fn draw(
     focused: bool,
     inspector_tab: InspectorTab,
     selected_file_index: usize,
+    session_log: &[SessionLogEntry],
+    session_log_scroll: usize,
     theme: &Theme,
 ) {
     let selected_download = state.selected_download();
     let selected_batch = state.selected_batch_group();
 
-    let details_title = selected_download
-        .map(|download| format!(" Inspector: {} ", download.name))
-        .or_else(|| selected_batch.map(|group| format!(" Inspector: {} ", group.name)))
-        .unwrap_or_else(|| String::from(" Inspector "));
+    let details_title = if inspector_tab == InspectorTab::SessionLog {
+        String::from(" Session Log ")
+    } else {
+        selected_download
+            .map(|download| format!(" Inspector: {} ", download.name))
+            .or_else(|| selected_batch.map(|group| format!(" Inspector: {} ", group.name)))
+            .unwrap_or_else(|| String::from(" Inspector "))
+    };
 
     let border_color = if focused { theme.accent } else { theme.border };
 
@@ -317,6 +398,17 @@ pub(super) fn draw(
         .split(details_inner);
 
     draw_inspector_tabs(frame, inspector_sections[0], inspector_tab, focused, theme);
+
+    if inspector_tab == InspectorTab::SessionLog {
+        draw_session_log(
+            frame,
+            inspector_sections[1],
+            session_log,
+            session_log_scroll,
+            theme,
+        );
+        return;
+    }
 
     if inspector_tab == InspectorTab::Files {
         if selected_batch.is_some() {
@@ -503,7 +595,7 @@ pub(super) fn draw(
 
 #[cfg(test)]
 mod tests {
-    use crate::ui::render::more_info::visible_file_range;
+    use crate::ui::render::more_info::{visible_file_range, visible_log_range};
 
     use super::truncate_to_width;
     use unicode_width::UnicodeWidthStr;
@@ -560,5 +652,27 @@ mod tests {
     fn file_viewport_handles_empty_lists_and_zero_height() {
         assert_eq!(visible_file_range(0, 0, 5), 0..0);
         assert_eq!(visible_file_range(5, 2, 0), 0..0);
+    }
+
+    #[test]
+    fn log_viewport_shows_newest_entries_by_default() {
+        assert_eq!(visible_log_range(20, 0, 5), 15..20);
+    }
+
+    #[test]
+    fn log_viewport_scrolls_toward_older_entries() {
+        assert_eq!(visible_log_range(20, 3, 5), 12..17);
+    }
+
+    #[test]
+    fn log_viewport_clamps_to_oldest_entry() {
+        assert_eq!(visible_log_range(20, usize::MAX, 5), 0..5);
+    }
+
+    #[test]
+    fn log_viewport_handles_short_and_empty_logs() {
+        assert_eq!(visible_log_range(3, 0, 5), 0..3);
+        assert_eq!(visible_log_range(0, 0, 5), 0..0);
+        assert_eq!(visible_log_range(5, 0, 0), 0..0);
     }
 }

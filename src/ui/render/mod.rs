@@ -12,6 +12,7 @@ use super::{
 use crate::{
     app_state::AppState,
     history::HistoryEntry,
+    logging::SessionLogEntry,
     ui::{
         AddDownloadForm, DirectoryPicker, InspectorTab, SourcePreview, Theme, TorrentPreparation,
         TorrentSelection,
@@ -47,6 +48,8 @@ pub(super) struct DrawContext<'a> {
     pub(super) inspector_tab: InspectorTab,
     pub(super) directory_picker: Option<&'a mut DirectoryPicker>,
     pub(super) theme: &'a Theme,
+    pub(super) session_log: &'a [SessionLogEntry],
+    pub(super) session_log_scroll: usize,
 }
 
 // public function to draw the TUI
@@ -74,6 +77,8 @@ pub(super) fn draw(frame: &mut Frame<'_>, context: DrawContext<'_>) {
         inspector_tab,
         directory_picker,
         theme,
+        session_log,
+        session_log_scroll,
     } = context;
 
     // different heights for torrent and normal DDLs
@@ -113,6 +118,8 @@ pub(super) fn draw(frame: &mut Frame<'_>, context: DrawContext<'_>) {
         inspector_focused,
         inspector_tab,
         inspector_file_selection,
+        session_log,
+        session_log_scroll,
         theme,
     );
     footer::draw(

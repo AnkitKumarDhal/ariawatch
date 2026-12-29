@@ -4,6 +4,7 @@ use crate::{
     app_state::AppState,
     aria2::DownloadDefaults,
     history::HistoryEntry,
+    logging,
     ui::{
         AddDownloadForm, DirectoryPicker, InspectorTab, PendingRemoval, SourcePreview,
         TorrentPreparation, TorrentSelection,
@@ -40,6 +41,8 @@ pub(super) struct LoopState {
     pub(super) directory_picker: Option<DirectoryPicker>,
     pub(super) download_defaults: DownloadDefaults,
     pub(super) inspector_tab: InspectorTab,
+    pub(super) session_log_scroll: usize,
+    last_logged_status_message: Option<String>,
     inspector_file_gid: Option<String>,
 }
 
@@ -68,6 +71,8 @@ impl LoopState {
             inspector_file_gid: None,
             directory_picker: None,
             download_defaults: DownloadDefaults::default(),
+            session_log_scroll: 0,
+            last_logged_status_message: None,
             inspector_tab: InspectorTab::Overview,
         }
     }
@@ -152,6 +157,31 @@ impl LoopState {
         };
 
         self.inspector_tab = InspectorTab::ALL[next];
+    }
+
+    pub(super) fn capture_status_message(&mut self) {
+        if self.last_logged_status_message.as_deref() == Some(self.status_message.as_str()) {
+            return;
+        }
+
+        logging::session_message(&self.status_message);
+        self.last_logged_status_message = Some(self.status_message.clone());
+    }
+
+    pub(super) fn scroll_session_log_up(&mut self, rows: usize, max_scroll: usize) {
+        self.session_log_scroll = self.session_log_scroll.saturating_add(rows).min(max_scroll);
+    }
+
+    pub(super) fn scroll_session_log_down(&mut self, rows: usize) {
+        self.session_log_scroll = self.session_log_scroll.saturating_sub(rows);
+    }
+
+    pub(super) fn scroll_session_log_to_top(&mut self, max_scroll: usize) {
+        self.session_log_scroll = max_scroll;
+    }
+
+    pub(super) fn scroll_session_log_to_bottom(&mut self) {
+        self.session_log_scroll = 0;
     }
 }
 
@@ -342,5 +372,25 @@ mod tests {
         ui.cycle_inspector_tab(true);
 
         assert_eq!(ui.inspector_tab, InspectorTab::Overview);
+    }
+
+    #[test]
+    fn session_log_scroll_moves_and_clamps() {
+        let mut ui = LoopState::new();
+
+        ui.scroll_session_log_up(4, 6);
+        assert_eq!(ui.session_log_scroll, 4);
+
+        ui.scroll_session_log_up(4, 6);
+        assert_eq!(ui.session_log_scroll, 6);
+
+        ui.scroll_session_log_down(2);
+        assert_eq!(ui.session_log_scroll, 4);
+
+        ui.scroll_session_log_to_top(6);
+        assert_eq!(ui.session_log_scroll, 6);
+
+        ui.scroll_session_log_to_bottom();
+        assert_eq!(ui.session_log_scroll, 0);
     }
 }

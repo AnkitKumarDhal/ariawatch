@@ -402,6 +402,8 @@ pub(super) fn run(
         }
 
         if ui.redraw_needed {
+            ui.capture_status_message();
+            let session_log = logging::session_entries();
             ui.sync_inspector_section(state);
 
             terminal
@@ -431,6 +433,8 @@ pub(super) fn run(
                             inspector_tab: ui.inspector_tab,
                             directory_picker: ui.directory_picker.as_mut(),
                             theme,
+                            session_log: &session_log,
+                            session_log_scroll: ui.session_log_scroll,
                         },
                     )
                 })

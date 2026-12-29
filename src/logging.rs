@@ -5,7 +5,7 @@ use std::{
     io::Write,
     path::{Path, PathBuf},
     sync::{Mutex, OnceLock},
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 #[cfg(unix)]
@@ -21,6 +21,69 @@ struct LogFile {
 }
 
 static LOG_FILE: OnceLock<Mutex<LogFile>> = OnceLock::new();
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum SessionLogLevel {
+    Info,
+    Warning,
+    Error,
+    Message,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct SessionLogEntry {
+    pub(super) elapsed: Duration,
+    pub(super) level: SessionLogLevel,
+    pub(super) message: String,
+}
+
+#[derive(Default)]
+struct SessionLog {
+    started_at: Option<Instant>,
+    entries: Vec<SessionLogEntry>,
+}
+
+impl SessionLog {
+    fn push(&mut self, level: SessionLogLevel, message: &str) {
+        let started_at = self.started_at.get_or_insert_with(Instant::now);
+
+        self.entries.push(SessionLogEntry {
+            elapsed: started_at.elapsed(),
+            level,
+            message: message.replace('\r', " ").replace('\n', " "),
+        });
+    }
+}
+
+static SESSION_LOG: OnceLock<Mutex<SessionLog>> = OnceLock::new();
+
+fn record_session_entry(level: SessionLogLevel, message: &str) {
+    let session = SESSION_LOG.get_or_init(|| Mutex::new(SessionLog::default()));
+
+    if let Ok(mut session) = session.lock() {
+        session.push(level, message);
+    }
+}
+
+pub(super) fn session_entries() -> Vec<SessionLogEntry> {
+    SESSION_LOG
+        .get_or_init(|| Mutex::new(SessionLog::default()))
+        .lock()
+        .map(|session| session.entries.clone())
+        .unwrap_or_default()
+}
+
+pub(super) fn session_entry_count() -> usize {
+    SESSION_LOG
+        .get_or_init(|| Mutex::new(SessionLog::default()))
+        .lock()
+        .map(|session| session.entries.len())
+        .unwrap_or_default()
+}
+
+pub(super) fn session_message(message: &str) {
+    record_session_entry(SessionLogLevel::Message, message);
+}
 
 // cross-platform separated code
 #[cfg(windows)]
@@ -128,6 +191,15 @@ pub fn error(message: &str) {
 }
 
 fn write(level: &str, message: &str) {
+    let session_level = match level {
+        "INFO" => SessionLogLevel::Info,
+        "WARN" => SessionLogLevel::Warning,
+        "ERROR" => SessionLogLevel::Error,
+        _ => SessionLogLevel::Message,
+    };
+
+    record_session_entry(session_level, message);
+
     let Some(log) = LOG_FILE.get() else {
         return;
     };
@@ -344,5 +416,29 @@ mod tests {
 
         drop(log);
         fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn session_log_preserves_all_entries_in_order() {
+        use super::{SessionLog, SessionLogLevel};
+
+        let mut session = SessionLog::default();
+
+        session.push(SessionLogLevel::Info, "Application started");
+        session.push(SessionLogLevel::Warning, "Connection delayed");
+        session.push(SessionLogLevel::Message, "Download added\nsuccessfully");
+
+        assert_eq!(session.entries.len(), 3);
+
+        assert_eq!(session.entries[0].level, SessionLogLevel::Info);
+        assert_eq!(session.entries[0].message, "Application started");
+
+        assert_eq!(session.entries[1].level, SessionLogLevel::Warning);
+        assert_eq!(session.entries[1].message, "Connection delayed");
+
+        assert_eq!(session.entries[2].level, SessionLogLevel::Message);
+        assert_eq!(session.entries[2].message, "Download added successfully");
+
+        assert!(session.entries[2].elapsed >= session.entries[0].elapsed);
     }
 }

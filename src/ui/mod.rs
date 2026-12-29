@@ -47,15 +47,17 @@ pub enum ExitChoice {
 pub(super) enum InspectorTab {
     Overview,
     Files,
+    SessionLog,
 }
 
 impl InspectorTab {
-    pub(super) const ALL: [Self; 2] = [Self::Overview, Self::Files];
+    pub(super) const ALL: [Self; 3] = [Self::Overview, Self::Files, Self::SessionLog];
 
     pub(super) fn label(self) -> &'static str {
         match self {
             Self::Overview => "Overview",
             Self::Files => "Files",
+            Self::SessionLog => "Log",
         }
     }
 }

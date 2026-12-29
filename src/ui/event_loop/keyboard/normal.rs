@@ -6,8 +6,8 @@ use crate::{
     history::HistoryStore,
     logging,
     ui::{
-        AddDownloadForm, ExitChoice, PendingRemoval, PendingRemovalItem, SourcePreview,
-        event_loop::DashboardPane,
+        AddDownloadForm, ExitChoice, InspectorTab, PendingRemoval, PendingRemovalItem,
+        SourcePreview, event_loop::DashboardPane,
     },
 };
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -159,6 +159,20 @@ fn queue_visible_rows(state: &AppState) -> usize {
     usize::from(terminal_height.saturating_sub(9 + inspector_height)).max(1)
 }
 
+fn inspector_visible_rows(state: &AppState) -> usize {
+    let inspector_height: usize = match state.selected_download() {
+        Some(download) if download.files.len() > 1 => 13,
+        Some(download) if download.torrent.is_some() => 12,
+        _ => 10,
+    };
+
+    inspector_height.saturating_sub(3).max(1)
+}
+
+fn session_log_max_scroll(state: &AppState) -> usize {
+    logging::session_entry_count().saturating_sub(inspector_visible_rows(state))
+}
+
 pub(super) fn handle(
     key: KeyEvent,
     ui: &mut LoopState,
@@ -168,6 +182,13 @@ pub(super) fn handle(
     history: &mut HistoryStore,
 ) -> Option<ExitChoice> {
     match key.code {
+        KeyCode::Char('L') => {
+            ui.focused_pane = DashboardPane::Inspector;
+            ui.inspector_tab = InspectorTab::SessionLog;
+            ui.scroll_session_log_to_bottom();
+            ui.redraw_needed = true;
+        }
+
         KeyCode::Esc if ui.focused_pane != DashboardPane::Queue => {
             ui.focused_pane = DashboardPane::Queue;
             ui.redraw_needed = true;
@@ -218,6 +239,56 @@ pub(super) fn handle(
 
         KeyCode::Right if ui.focused_pane == DashboardPane::Inspector => {
             ui.cycle_inspector_tab(false);
+            ui.redraw_needed = true;
+        }
+
+        KeyCode::Down | KeyCode::Char('j')
+            if ui.focused_pane == DashboardPane::Inspector
+                && ui.inspector_tab == InspectorTab::SessionLog =>
+        {
+            ui.scroll_session_log_down(1);
+            ui.redraw_needed = true;
+        }
+
+        KeyCode::Up | KeyCode::Char('k')
+            if ui.focused_pane == DashboardPane::Inspector
+                && ui.inspector_tab == InspectorTab::SessionLog =>
+        {
+            ui.scroll_session_log_up(1, session_log_max_scroll(state));
+            ui.redraw_needed = true;
+        }
+
+        KeyCode::PageDown
+            if ui.focused_pane == DashboardPane::Inspector
+                && ui.inspector_tab == InspectorTab::SessionLog =>
+        {
+            let rows = inspector_visible_rows(state);
+            ui.scroll_session_log_down(rows);
+            ui.redraw_needed = true;
+        }
+
+        KeyCode::PageUp
+            if ui.focused_pane == DashboardPane::Inspector
+                && ui.inspector_tab == InspectorTab::SessionLog =>
+        {
+            let rows = inspector_visible_rows(state);
+            ui.scroll_session_log_up(rows, session_log_max_scroll(state));
+            ui.redraw_needed = true;
+        }
+
+        KeyCode::Home
+            if ui.focused_pane == DashboardPane::Inspector
+                && ui.inspector_tab == InspectorTab::SessionLog =>
+        {
+            ui.scroll_session_log_to_top(session_log_max_scroll(state));
+            ui.redraw_needed = true;
+        }
+
+        KeyCode::End
+            if ui.focused_pane == DashboardPane::Inspector
+                && ui.inspector_tab == InspectorTab::SessionLog =>
+        {
+            ui.scroll_session_log_to_bottom();
             ui.redraw_needed = true;
         }
 
