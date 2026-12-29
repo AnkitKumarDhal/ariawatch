@@ -94,7 +94,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, context: DrawContext<'_>) {
         ])
         .split(frame.area());
 
-    header::draw(frame, sections[0], theme); // Header content
+    header::draw(frame, sections[0], state, theme); // Header content
     download_table::draw(
         frame,
         sections[1],
