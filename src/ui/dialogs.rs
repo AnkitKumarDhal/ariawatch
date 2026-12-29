@@ -12,11 +12,12 @@ use crate::{
 };
 use ratatui::{
     Frame,
-    layout::{Alignment, Constraint, Direction, Flex, Layout, Rect},
+    layout::{Alignment, Constraint, Direction, Flex, Layout, Offset, Rect},
     style::{Modifier, Style},
     text::{Line, Span},
     widgets::{
-        Block, Borders, Cell, Clear, List, ListItem, ListState, Paragraph, Row, Table, Wrap,
+        Block, Borders, Cell, CellEffect, Clear, List, ListItem, ListState, Paragraph, Row, Shadow,
+        Table, Wrap, dimmed,
     },
 };
 use ratatui_textarea::TextArea;
@@ -34,6 +35,21 @@ fn centered_rect(horizontal: Constraint, vertical: Constraint, area: Rect) -> Re
         .constraints([horizontal])
         .flex(Flex::Center)
         .split(vertical_area)[0]
+}
+
+fn dialog_block(theme: &Theme) -> Block<'static> {
+    Block::default()
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(theme.border))
+        .shadow(
+            Shadow::light_shade()
+                .style(Style::default().fg(theme.border))
+                .offset(Offset::new(2, 1)),
+        )
+}
+
+pub(super) fn dim_background(frame: &mut Frame<'_>) {
+    dimmed().apply(frame.area(), Rect::default(), frame.buffer_mut());
 }
 
 // this just draws the thing above
@@ -110,9 +126,7 @@ pub(super) fn draw_exit_dialog(frame: &mut Frame<'_>, selected: usize, theme: &T
         .alignment(Alignment::Center)
         .wrap(Wrap { trim: true })
         .block(
-            Block::default()
-                .borders(Borders::ALL)
-                .border_style(Style::default().fg(theme.border))
+            dialog_block(theme)
                 .title(" Exit AriaWatch ")
                 .title_alignment(Alignment::Center)
                 .title_style(Style::default().fg(theme.accent)),
@@ -157,9 +171,7 @@ pub(super) fn draw_add_dialog(
     );
     frame.render_widget(Clear, area);
 
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .border_style(Style::default().fg(theme.border))
+    let block = dialog_block(theme)
         .title(" Add Download ")
         .title_alignment(Alignment::Center)
         .title_style(Style::default().fg(theme.accent));
@@ -534,9 +546,7 @@ pub(super) fn draw_directory_picker_dialog(
         PickerMode::Destination => " Choose Destination Directory ",
     };
 
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .border_style(Style::default().fg(theme.border))
+    let block = dialog_block(theme)
         .title(title)
         .title_alignment(Alignment::Center)
         .title_style(
@@ -643,9 +653,7 @@ pub(super) fn draw_search_dialog(frame: &mut Frame<'_>, input: &TextArea<'_>, th
     );
     frame.render_widget(Clear, area);
 
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .border_style(Style::default().fg(theme.border))
+    let block = dialog_block(theme)
         .title(" Search Downloads ")
         .title_alignment(Alignment::Center)
         .title_style(
@@ -751,9 +759,7 @@ pub(super) fn draw_remove_dialog(
         .alignment(Alignment::Center)
         .wrap(Wrap { trim: true })
         .block(
-            Block::default()
-                .borders(Borders::ALL)
-                .border_style(Style::default().fg(theme.border))
+            dialog_block(theme)
                 .title(title)
                 .title_alignment(Alignment::Center)
                 .title_style(
@@ -780,9 +786,7 @@ pub(super) fn draw_history_dialog(
     );
     frame.render_widget(Clear, area);
 
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .border_style(Style::default().fg(theme.border))
+    let block = dialog_block(theme)
         .title(format!(" Download History ({})", entries.len()))
         .title_style(
             Style::default()
@@ -889,9 +893,7 @@ pub(super) fn draw_torrent_selection_dialog(
     );
     frame.render_widget(Clear, area);
 
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .border_style(Style::default().fg(theme.border))
+    let block = dialog_block(theme)
         .title(format!(
             " Select Torrent Files ({}/{})",
             selection.selected_count(),
@@ -1051,9 +1053,7 @@ pub(super) fn draw_torrent_prep_dialog(
     lines.push(Line::from("AriaWatch remains responsive while this runs."));
 
     let dialog = Paragraph::new(lines).alignment(Alignment::Center).block(
-        Block::default()
-            .borders(Borders::ALL)
-            .border_style(Style::default().fg(theme.border))
+        dialog_block(theme)
             .title(title)
             .title_style(
                 Style::default()
@@ -1089,9 +1089,7 @@ pub(super) fn draw_download_files_dialog(
         download.files.len()
     );
 
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .border_style(Style::default().fg(theme.border))
+    let block = dialog_block(theme)
         .title(title)
         .title_style(
             Style::default()
@@ -1196,9 +1194,7 @@ pub(super) fn draw_help_dialog(frame: &mut Frame<'_>, managed_mode: bool, theme:
     );
     frame.render_widget(Clear, area);
 
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .border_style(Style::default().fg(theme.border))
+    let block = dialog_block(theme)
         .title(" Keyboard Shortcuts ")
         .title_alignment(Alignment::Center)
         .title_style(

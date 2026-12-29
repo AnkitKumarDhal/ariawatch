@@ -17,8 +17,8 @@ use crate::{
         AddDownloadForm, DirectoryPicker, InspectorTab, SourcePreview, Theme, TorrentPreparation,
         TorrentSelection,
         dialogs::{
-            draw_directory_picker_dialog, draw_download_files_dialog, draw_help_dialog,
-            draw_search_dialog,
+            dim_background, draw_directory_picker_dialog, draw_download_files_dialog,
+            draw_help_dialog, draw_search_dialog,
         },
     },
 };
@@ -137,6 +137,21 @@ pub(super) fn draw(frame: &mut Frame<'_>, context: DrawContext<'_>) {
         managed_mode,
         theme,
     ); // Footer content
+
+    let modal_open = show_exit_dialog
+        || show_help_dialog
+        || add_input.is_some()
+        || directory_picker.is_some()
+        || pending_removal.is_some()
+        || history_entries.is_some()
+        || torrent_selection.is_some()
+        || torrent_preparation.is_some()
+        || search_input.is_some()
+        || show_file_list;
+
+    if modal_open {
+        dim_background(frame);
+    }
 
     if show_exit_dialog {
         draw_exit_dialog(frame, selected_exit_option, theme);
