@@ -1,5 +1,3 @@
-use ratatui_textarea::TextArea;
-
 use crate::{
     app_state::AppState,
     aria2::DownloadDefaults,
@@ -10,6 +8,8 @@ use crate::{
         TorrentPreparation, TorrentSelection,
     },
 };
+use ratatui::widgets::TableState;
+use ratatui_textarea::TextArea;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum DashboardPane {
@@ -31,7 +31,7 @@ pub(super) struct LoopState {
     pub(super) pending_torrent_preparation: Option<TorrentPreparation>,
     pub(super) pending_removal: Option<PendingRemoval>,
     pub(super) history_view: Option<Vec<HistoryEntry>>,
-    pub(super) history_selection: usize,
+    pub(super) history_table_state: TableState,
     pub(super) search_input: Option<TextArea<'static>>,
     pub(super) show_file_list: bool,
     pub(super) file_list_selection: usize,
@@ -62,7 +62,7 @@ impl LoopState {
             pending_torrent_preparation: None,
             pending_removal: None,
             history_view: None,
-            history_selection: 0,
+            history_table_state: TableState::default(),
             search_input: None,
             show_file_list: false,
             file_list_selection: 0,

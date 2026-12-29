@@ -563,8 +563,9 @@ pub(super) fn handle(
         KeyCode::Char('h') => {
             match history.list_recent(100) {
                 Ok(entries) => {
+                    ui.history_table_state
+                        .select((!entries.is_empty()).then_some(0));
                     ui.history_view = Some(entries);
-                    ui.history_selection = 0;
                 }
                 Err(error) => {
                     logging::error(&format!("Could not load history: {error}"));

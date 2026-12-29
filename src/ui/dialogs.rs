@@ -17,7 +17,7 @@ use ratatui::{
     text::{Line, Span},
     widgets::{
         Block, Borders, Cell, CellEffect, Clear, List, ListItem, ListState, Padding, Paragraph,
-        Row, Shadow, Table, Wrap, dimmed,
+        Row, Shadow, Table, TableState, Wrap, dimmed,
     },
 };
 use ratatui_textarea::TextArea;
@@ -772,11 +772,22 @@ pub(super) fn draw_remove_dialog(
     frame.render_widget(dialog, area);
 }
 
+pub(super) fn history_visible_rows(area: Rect) -> usize {
+    let dialog_area = centered_rect(Constraint::Percentage(86), Constraint::Percentage(76), area);
+    let inner = Block::default().borders(Borders::ALL).inner(dialog_area);
+    let sections = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Min(0), Constraint::Length(1)])
+        .split(inner);
+
+    usize::from(sections[0].height.saturating_sub(1).max(1))
+}
+
 // draws the history dialogbox
 pub(super) fn draw_history_dialog(
     frame: &mut Frame<'_>,
     entries: &[HistoryEntry],
-    selected_index: usize,
+    table_state: &mut TableState,
     theme: &Theme,
 ) {
     let area = centered_rect(
@@ -809,42 +820,26 @@ pub(super) fn draw_history_dialog(
             sections[0],
         );
     } else {
-        let visible_rows = (sections[0].height.saturating_sub(1).max(1)) as usize;
-        let start = selected_index
-            .saturating_add(1)
-            .saturating_sub(visible_rows);
+        let rows = entries.iter().map(|entry| {
+            let file_summary = if entry.failed_file_deletions > 0 {
+                format!(
+                    "{} deleted / {} failed",
+                    entry.deleted_files, entry.failed_file_deletions
+                )
+            } else if entry.deleted_files > 0 {
+                format!("{} deleted", entry.deleted_files)
+            } else {
+                String::from("-")
+            };
 
-        let rows = entries
-            .iter()
-            .enumerate()
-            .skip(start)
-            .take(visible_rows)
-            .map(|(index, entry)| {
-                let file_summary = if entry.failed_file_deletions > 0 {
-                    format!(
-                        "{} deleted / {} failed",
-                        entry.deleted_files, entry.failed_file_deletions
-                    )
-                } else if entry.deleted_files > 0 {
-                    format!("{} deleted", entry.deleted_files)
-                } else {
-                    String::from("-")
-                };
-
-                let row = Row::new(vec![
-                    Cell::from(entry.id.to_string()),
-                    Cell::from(entry.name.as_str()),
-                    Cell::from(entry.status.as_str()),
-                    Cell::from(entry.last_seen_at.as_str()),
-                    Cell::from(file_summary),
-                ]);
-
-                if index == selected_index {
-                    row.style(theme.selected_style())
-                } else {
-                    row
-                }
-            });
+            Row::new(vec![
+                Cell::from(entry.id.to_string()),
+                Cell::from(entry.name.as_str()),
+                Cell::from(entry.status.as_str()),
+                Cell::from(entry.last_seen_at.as_str()),
+                Cell::from(file_summary),
+            ])
+        });
 
         let table = Table::new(
             rows,
@@ -862,9 +857,11 @@ pub(super) fn draw_history_dialog(
                     .fg(theme.accent)
                     .add_modifier(Modifier::BOLD),
             ),
-        );
+        )
+        .row_highlight_style(theme.selected_style())
+        .highlight_symbol("");
 
-        frame.render_widget(table, sections[0]);
+        frame.render_stateful_widget(table, sections[0], table_state);
     }
 
     let footer = format!(

@@ -25,6 +25,7 @@ use crate::{
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout},
+    widgets::TableState,
 };
 use ratatui_textarea::TextArea;
 
@@ -39,7 +40,7 @@ pub(super) struct DrawContext<'a> {
     pub(super) source_preview: &'a SourcePreview,
     pub(super) pending_removal: Option<&'a PendingRemoval>,
     pub(super) history_entries: Option<&'a [HistoryEntry]>,
-    pub(super) history_selection: usize,
+    pub(super) history_table_state: &'a mut TableState,
     pub(super) torrent_selection: Option<&'a TorrentSelection>,
     pub(super) torrent_preparation: Option<&'a TorrentPreparation>,
     pub(super) show_file_list: bool,
@@ -69,7 +70,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, context: DrawContext<'_>) {
         source_preview,
         pending_removal,
         history_entries,
-        history_selection,
+        history_table_state,
         torrent_selection,
         torrent_preparation,
         show_file_list,
@@ -187,7 +188,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, context: DrawContext<'_>) {
     }
 
     if let Some(entries) = history_entries {
-        draw_history_dialog(frame, entries, history_selection, theme);
+        draw_history_dialog(frame, entries, history_table_state, theme);
     }
 
     if let Some(selection) = torrent_selection {
