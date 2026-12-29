@@ -16,8 +16,8 @@ use ratatui::{
     style::{Modifier, Style},
     text::{Line, Span},
     widgets::{
-        Block, Borders, Cell, CellEffect, Clear, List, ListItem, ListState, Paragraph, Row, Shadow,
-        Table, Wrap, dimmed,
+        Block, Borders, Cell, CellEffect, Clear, List, ListItem, ListState, Padding, Paragraph,
+        Row, Shadow, Table, Wrap, dimmed,
     },
 };
 use ratatui_textarea::TextArea;
@@ -1186,15 +1186,35 @@ pub(super) fn draw_download_files_dialog(
     );
 }
 
+fn help_shortcut_table(entries: &[(&str, &str)], theme: &Theme) -> Table<'static> {
+    let rows = entries
+        .iter()
+        .map(|(key, description)| {
+            Row::new(vec![
+                Cell::from((*key).to_owned()).style(
+                    Style::default()
+                        .fg(theme.success)
+                        .add_modifier(Modifier::BOLD),
+                ),
+                Cell::from((*description).to_owned()).style(Style::default().fg(theme.muted)),
+            ])
+        })
+        .collect::<Vec<_>>();
+
+    Table::new(rows, [Constraint::Length(14), Constraint::Min(0)]).column_spacing(1)
+}
+
 pub(super) fn draw_help_dialog(frame: &mut Frame<'_>, managed_mode: bool, theme: &Theme) {
     let area = centered_rect(
         Constraint::Percentage(86),
         Constraint::Length(20),
         frame.area(),
     );
+
     frame.render_widget(Clear, area);
 
     let block = dialog_block(theme)
+        .padding(Padding::horizontal(2))
         .title(" Keyboard Shortcuts ")
         .title_alignment(Alignment::Center)
         .title_style(
@@ -1214,93 +1234,114 @@ pub(super) fn draw_help_dialog(frame: &mut Frame<'_>, managed_mode: bool, theme:
     let columns = Layout::default()
         .direction(Direction::Horizontal)
         .constraints([Constraint::Percentage(50), Constraint::Percentage(50)])
+        .spacing(2)
         .split(sections[0]);
 
-    let heading = |label: &str| {
-        Line::from(Span::styled(
-            label.to_owned(),
-            Style::default()
-                .fg(theme.accent)
-                .add_modifier(Modifier::BOLD),
-        ))
-    };
+    let heading_style = Style::default()
+        .fg(theme.accent)
+        .add_modifier(Modifier::BOLD);
 
-    let shortcut = |key: &str, description: &str| {
-        Line::from(vec![
-            Span::styled(
-                format!("{key:<16}"),
-                Style::default()
-                    .fg(theme.success)
-                    .add_modifier(Modifier::BOLD),
-            ),
-            Span::raw(description.to_owned()),
-        ])
-    };
-
-    // Left: queue controls.
-    let mut queue_lines = vec![
-        heading("QUEUE"),
-        shortcut("↑/↓  j/k", "Move selection"),
-        shortcut("Space", "Mark / unmark"),
-        shortcut("u", "Clear marks"),
-        shortcut("Enter", "Toggle batch group"),
-        shortcut("/", "Search downloads"),
-        shortcut("s / S", "Cycle sort mode"),
-        shortcut("p / r", "Pause / resume"),
-        shortcut("P / R", "Pause / resume all"),
-        shortcut("x", "Remove selected"),
+    // QUEUE
+    let mut queue_shortcuts = vec![
+        ("↑/↓  j/k", "Move selection"),
+        ("Space", "Mark / unmark"),
+        ("u", "Clear marks"),
+        ("Enter", "Toggle batch group"),
+        ("/", "Search downloads"),
+        ("s / S", "Cycle sort mode"),
+        ("p / r", "Pause / resume"),
+        ("P / R", "Pause / resume all"),
+        ("x", "Remove selected"),
     ];
 
     if managed_mode {
-        queue_lines.push(shortcut("X", "Remove + delete files"));
+        queue_shortcuts.push(("X", "Remove + delete files"));
     }
 
-    queue_lines.extend([
-        shortcut("g", "Ungroup batch"),
-        shortcut("PgUp/Dn", "Page navigation"),
-        shortcut("Ctrl+D/U", "Half-page navigation"),
+    queue_shortcuts.extend([
+        ("g", "Ungroup batch"),
+        ("PgUp/Dn", "Page navigation"),
+        ("Ctrl+D/U", "Half-page navigation"),
     ]);
 
-    // Right: application, filters and inspector.
-    let application_lines = vec![
-        heading("APPLICATION"),
-        shortcut("?", "Open help"),
-        shortcut("Tab / Shift+Tab", "Switch panes"),
-        shortcut("a", "Add download"),
-        shortcut("h", "Download history"),
-        shortcut("f", "Open selected files"),
-        shortcut("L", "Open session log"),
-        shortcut(
-            "q",
-            if managed_mode {
-                "Exit options"
-            } else {
-                "Quit AriaWatch"
-            },
-        ),
-        heading("FILTERS"),
-        shortcut("↑/↓  j/k", "Change filter"),
-        shortcut("[ / ]", "Previous / next filter"),
-        heading("INSPECTOR"),
-        shortcut("← / →", "Switch tabs"),
-        shortcut("Files: j/k", "Select file"),
-        shortcut("Log: j/k", "Scroll entries"),
-        shortcut("PgUp/Dn", "Page scroll"),
-        shortcut("Home/End", "Oldest / newest"),
-    ];
+    let left_sections = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Length(1), Constraint::Min(0)])
+        .split(columns[0]);
 
     frame.render_widget(
-        Paragraph::new(queue_lines)
-            .style(Style::default().fg(theme.muted))
-            .wrap(Wrap { trim: false }),
-        columns[0],
+        Paragraph::new("QUEUE").style(heading_style),
+        left_sections[0],
     );
 
     frame.render_widget(
-        Paragraph::new(application_lines)
-            .style(Style::default().fg(theme.muted))
-            .wrap(Wrap { trim: false }),
-        columns[1],
+        help_shortcut_table(&queue_shortcuts, theme),
+        left_sections[1],
+    );
+
+    // APPLICATION, FILTERS AND INSPECTOR
+    let right_sections = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(1),
+            Constraint::Length(7),
+            Constraint::Length(1),
+            Constraint::Length(2),
+            Constraint::Length(1),
+            Constraint::Length(4),
+        ])
+        .split(columns[1]);
+
+    frame.render_widget(
+        Paragraph::new("APPLICATION").style(heading_style),
+        right_sections[0],
+    );
+
+    let application_shortcuts = [
+        ("?", "Close help"),
+        ("Tab/Shift+Tab", "Switch panes"),
+        ("a", "Add download"),
+        ("h", "Download history"),
+        ("f", "Open selected files"),
+        ("L", "Open session log"),
+        ("q", "Exit / close dialog"),
+    ];
+
+    frame.render_widget(
+        help_shortcut_table(&application_shortcuts, theme),
+        right_sections[1],
+    );
+
+    frame.render_widget(
+        Paragraph::new("FILTERS").style(heading_style),
+        right_sections[2],
+    );
+
+    let filter_shortcuts = [
+        ("↑/↓  j/k", "Move filters"),
+        ("[ / ]", "Previous / next filter"),
+    ];
+
+    frame.render_widget(
+        help_shortcut_table(&filter_shortcuts, theme),
+        right_sections[3],
+    );
+
+    frame.render_widget(
+        Paragraph::new("INSPECTOR").style(heading_style),
+        right_sections[4],
+    );
+
+    let inspector_shortcuts = [
+        ("← / →", "Switch tabs"),
+        ("j / k", "Select file / scroll log"),
+        ("PgUp/Dn", "Page through log"),
+        ("Home / End", "Oldest / newest log"),
+    ];
+
+    frame.render_widget(
+        help_shortcut_table(&inspector_shortcuts, theme),
+        right_sections[5],
     );
 
     frame.render_widget(
@@ -1450,5 +1491,31 @@ mod directory_picker_scroll_tests {
 
         assert_eq!(last.selected(), Some(29));
         assert_eq!(last.selected().unwrap() - last.offset(), 9);
+    }
+}
+
+#[cfg(test)]
+mod centered_dialog_layout_tests {
+    use super::centered_rect;
+    use ratatui::layout::{Constraint, Rect};
+
+    #[test]
+    fn centers_percentage_sized_dialog() {
+        let area = Rect::new(0, 0, 100, 50);
+
+        assert_eq!(
+            centered_rect(Constraint::Percentage(60), Constraint::Percentage(32), area,),
+            Rect::new(20, 17, 60, 16),
+        );
+    }
+
+    #[test]
+    fn centers_fixed_size_dialog() {
+        let area = Rect::new(0, 0, 80, 40);
+
+        assert_eq!(
+            centered_rect(Constraint::Length(20), Constraint::Length(10), area,),
+            Rect::new(30, 15, 20, 10),
+        );
     }
 }
