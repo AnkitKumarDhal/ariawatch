@@ -279,6 +279,15 @@ pub(super) fn handle(
             ui.redraw_needed = true;
         }
 
+        KeyCode::Char('q') | KeyCode::Char('Q') | KeyCode::Esc => {
+            if managed_mode {
+                ui.show_exit_dialog = true;
+                ui.redraw_needed = true;
+            } else {
+                return Some(ExitChoice::LeaveRunning);
+            }
+        }
+
         KeyCode::Char('a') => {
             ui.add_input = Some(AddDownloadForm::new(ui.download_defaults.clone()));
             ui.source_preview = SourcePreview::empty();
