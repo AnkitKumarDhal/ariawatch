@@ -48,26 +48,36 @@ pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, state: &AppState, theme: &
     let download_indicator = theme.symbols.download_arrow;
     let upload_indicator = theme.symbols.upload_arrow;
 
-    let speed_text =
-        format!("{download_indicator} DL {download_label} | {upload_indicator} UL {upload_label} ");
-
-    let speed_width = speed_text.chars().count().min(usize::from(inner.width)) as u16;
-
     let sections = Layout::default()
         .direction(Direction::Horizontal)
-        .constraints([Constraint::Min(0), Constraint::Length(speed_width)])
+        .constraints([
+            Constraint::Percentage(33),
+            Constraint::Percentage(34),
+            Constraint::Percentage(33),
+        ])
         .split(inner);
 
-    let title = Paragraph::new(Line::from(vec![
-        Span::styled(
+    // Left: application identity.
+    let title = if sections[0].width >= 38 {
+        Paragraph::new(Line::from(vec![
+            Span::styled(
+                " AriaWatch ",
+                Style::default()
+                    .fg(theme.accent)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled("- aria2 download monitor", Style::default().fg(theme.muted)),
+        ]))
+    } else {
+        Paragraph::new(Span::styled(
             " AriaWatch ",
             Style::default()
                 .fg(theme.accent)
                 .add_modifier(Modifier::BOLD),
-        ),
-        Span::styled("- aria2 download monitor", Style::default().fg(theme.muted)),
-    ]));
+        ))
+    };
 
+    // Center: aggregate network speeds.
     let speeds = Paragraph::new(Line::from(vec![
         Span::styled(
             format!("{download_indicator} DL "),
@@ -84,12 +94,21 @@ pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, state: &AppState, theme: &
                 .add_modifier(Modifier::BOLD),
         ),
         Span::styled(&upload_label, Style::default().fg(theme.muted)),
-        Span::raw(" "),
     ]))
+    .alignment(Alignment::Center);
+
+    // Right: active download count.
+    let active = Paragraph::new(Span::styled(
+        format!("{} active ", state.active_download_count()),
+        Style::default()
+            .fg(theme.success)
+            .add_modifier(Modifier::BOLD),
+    ))
     .alignment(Alignment::Right);
 
     frame.render_widget(title, sections[0]);
     frame.render_widget(speeds, sections[1]);
+    frame.render_widget(active, sections[2]);
 }
 
 #[cfg(test)]

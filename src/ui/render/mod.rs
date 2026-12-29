@@ -95,7 +95,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, context: DrawContext<'_>) {
             Constraint::Length(3),
             Constraint::Min(0),
             Constraint::Length(info_height),
-            Constraint::Length(3),
+            Constraint::Length(2),
         ])
         .split(frame.area());
 
@@ -106,6 +106,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, context: DrawContext<'_>) {
         state,
         queue_filter_focused,
         queue_focused,
+        managed_mode,
         theme,
     ); // Download table content
 
@@ -127,7 +128,6 @@ pub(super) fn draw(frame: &mut Frame<'_>, context: DrawContext<'_>) {
     footer::draw(
         frame,
         sections[3],
-        state,
         status_message,
         session_log.len(),
         managed_mode,

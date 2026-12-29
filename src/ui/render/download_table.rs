@@ -59,6 +59,28 @@ fn column_constraints(width: u16) -> &'static [Constraint] {
     }
 }
 
+fn queue_shortcut_hint(width: u16, managed_mode: bool) -> &'static str {
+    match (width, managed_mode) {
+        (160.., true) => {
+            "j/k:move Sp:mark u:clear /:find s/S:sort PgUp/Dn ^D/U:half Enter:expand p/r:pause/resume P/R:all x:remove X:delete g:ungroup"
+        }
+        (160.., false) => {
+            "j/k:move Sp:mark u:clear /:find s/S:sort PgUp/Dn ^D/U:half Enter:expand p/r:pause/resume P/R:all x:remove g:ungroup"
+        }
+        (120.., true) => {
+            "j/k:move Sp:mark u:clear /:find s/S:sort Enter:expand p/r P/R:all x:rm X:del g:ungroup"
+        }
+        (120.., false) => {
+            "j/k:move Sp:mark u:clear /:find s/S:sort Enter:expand p/r P/R:all x:rm g:ungroup"
+        }
+        (90.., true) => "j/k:move Sp:mark Enter:expand p/r P/R:all x:rm X:del",
+        (90.., false) => "j/k:move Sp:mark Enter:expand p/r P/R:all x:rm",
+        (60.., true) => "j/k:move Sp:mark Enter:expand x:rm",
+        (60.., false) => "j/k:move Sp:mark Enter:expand x:rm",
+        (_, _) => "j/k Sp Enter x",
+    }
+}
+
 fn draw_filter_sidebar(
     frame: &mut Frame<'_>,
     area: Rect,
@@ -206,6 +228,7 @@ pub(super) fn draw(
     state: &AppState,
     filter_focused: bool,
     queue_focused: bool,
+    managed_mode: bool,
     theme: &Theme,
 ) {
     if area.width >= 100 {
@@ -215,9 +238,16 @@ pub(super) fn draw(
             .split(area);
 
         draw_filter_sidebar(frame, sections[0], state, filter_focused, theme);
-        draw_download_table(frame, sections[1], state, queue_focused, theme);
+        draw_download_table(
+            frame,
+            sections[1],
+            state,
+            queue_focused,
+            managed_mode,
+            theme,
+        );
     } else {
-        draw_download_table(frame, area, state, queue_focused, theme);
+        draw_download_table(frame, area, state, queue_focused, managed_mode, theme);
     }
 }
 
@@ -227,6 +257,7 @@ fn draw_download_table(
     area: Rect,
     state: &AppState,
     queue_focused: bool,
+    managed_mode: bool,
     theme: &Theme,
 ) {
     let columns = column_constraints(area.width);
@@ -450,6 +481,12 @@ fn draw_download_table(
         format!(" {separator} /{}", state.search_query())
     };
 
+    let help_title = Line::from(Span::styled(
+        format!(" {} ", queue_shortcut_hint(area.width, managed_mode)),
+        Style::default().fg(theme.muted),
+    ))
+    .right_aligned();
+
     let table = Table::new(visible_rows, columns)
         .header(table_header)
         .column_spacing(1)
@@ -474,7 +511,7 @@ fn draw_download_table(
                     Style::default()
                         .fg(theme.accent)
                         .add_modifier(Modifier::BOLD),
-                ),
+                ).title_bottom(help_title),
         );
 
     frame.render_widget(table, area);
@@ -485,7 +522,10 @@ mod tests {
     use super::column_constraints;
     use crate::{
         config::ThemeConfig,
-        ui::{Theme, render::download_table::row_selection_prefix},
+        ui::{
+            Theme,
+            render::download_table::{queue_shortcut_hint, row_selection_prefix},
+        },
     };
 
     #[test]
@@ -530,5 +570,35 @@ mod tests {
 
         assert_eq!(prefix, "  ");
         assert!(prefix.is_ascii());
+    }
+
+    #[test]
+    fn wide_queue_shows_contextual_shortcuts() {
+        let hint = queue_shortcut_hint(180, true);
+
+        assert!(hint.contains("j/k:move"));
+        assert!(hint.contains("Sp:mark"));
+        assert!(hint.contains("Enter:expand"));
+        assert!(hint.contains("PgUp/Dn"));
+        assert!(hint.contains("X:delete"));
+        assert!(hint.contains("g:ungroup"));
+    }
+
+    #[test]
+    fn unmanaged_queue_does_not_advertise_file_deletion() {
+        let hint = queue_shortcut_hint(180, false);
+
+        assert!(hint.contains("x:remove"));
+        assert!(!hint.contains("X:delete"));
+    }
+
+    #[test]
+    fn compact_queue_uses_shorter_hints() {
+        assert_eq!(
+            queue_shortcut_hint(70, true),
+            "j/k:move Sp:mark Enter:expand x:rm"
+        );
+
+        assert_eq!(queue_shortcut_hint(40, true), "j/k Sp Enter x");
     }
 }
