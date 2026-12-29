@@ -7,7 +7,7 @@ use crate::{
     ui::{
         InspectorTab, Theme,
         formatting::{format_bytes, format_duration},
-        theme::{ANSI_BLUE, ANSI_BRIGHT_MAGENTA, ANSI_MAGENTA, ANSI_WHITE},
+        theme::{ANSI_BLACK, ANSI_BLUE, ANSI_BRIGHT_MAGENTA, ANSI_MAGENTA, ANSI_WHITE},
     },
 };
 use ratatui::{
@@ -84,20 +84,28 @@ fn draw_inspector_tabs(
         .position(|tab| *tab == active_tab)
         .unwrap_or(0);
 
+    let titles = InspectorTab::ALL.map(|tab| Line::from(format!("  {}  ", tab.label())));
+
     let highlight_style = if focused {
-        theme.selected_style()
+        Style::default()
+            .fg(theme.ansi[ANSI_BLACK])
+            .bg(theme.accent)
+            .add_modifier(Modifier::BOLD)
     } else {
         Style::default()
             .fg(theme.accent)
-            .add_modifier(Modifier::BOLD | Modifier::UNDERLINED)
+            .add_modifier(Modifier::BOLD)
     };
 
-    let tabs = Tabs::new(InspectorTab::ALL.map(|tab| tab.label()))
+    let tabs = Tabs::new(titles)
         .select(selected_index)
         .style(Style::default().fg(theme.muted))
         .highlight_style(highlight_style)
-        .divider("│")
-        .padding(" ", " ");
+        .divider(Span::styled(
+            theme.symbols.separator,
+            Style::default().fg(theme.border),
+        ))
+        .padding("", "");
 
     frame.render_widget(tabs, area);
 }
