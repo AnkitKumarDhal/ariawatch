@@ -12,7 +12,7 @@ use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, Cell, List, ListItem, Row, Table},
+    widgets::{Block, Borders, Cell, List, ListItem, ListState, Row, Table},
 };
 use std::time::SystemTime;
 
@@ -67,30 +67,34 @@ fn draw_filter_sidebar(
     theme: &Theme,
 ) {
     let items = QueueFilter::ALL
-        .into_iter()
+        .iter()
         .map(|filter| {
-            let label = format!("{:<9} ({})", filter.label(), state.filter_count(filter));
-            let item = ListItem::new(label);
+            let label = format!("{:<9} ({})", filter.label(), state.filter_count(*filter));
 
-            if state.filter() == filter {
-                item.style(theme.selected_style())
-            } else {
-                item.style(Style::default().fg(theme.muted))
-            }
+            ListItem::new(label)
         })
         .collect::<Vec<_>>();
 
+    let selected_index = QueueFilter::ALL
+        .iter()
+        .position(|filter| *filter == state.filter());
+
+    let mut list_state = ListState::default().with_selected(selected_index);
+
     let border_color = if focused { theme.accent } else { theme.border };
 
-    let sidebar = List::new(items).block(
-        Block::default()
-            .borders(Borders::ALL)
-            .border_style(Style::default().fg(border_color))
-            .title(" Filters ")
-            .title_style(Style::default().fg(theme.accent)),
-    );
+    let sidebar = List::new(items)
+        .style(Style::default().fg(theme.muted))
+        .highlight_style(theme.selected_style())
+        .block(
+            Block::default()
+                .borders(Borders::ALL)
+                .border_style(Style::default().fg(border_color))
+                .title(" Filters ")
+                .title_style(Style::default().fg(theme.accent)),
+        );
 
-    frame.render_widget(sidebar, area);
+    frame.render_stateful_widget(sidebar, area, &mut list_state);
 }
 
 fn queue_status_style(status: Status, theme: &Theme) -> Style {

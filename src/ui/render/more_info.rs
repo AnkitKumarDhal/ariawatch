@@ -15,7 +15,9 @@ use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, Gauge, Paragraph, Tabs},
+    widgets::{
+        Block, Borders, Gauge, HighlightSpacing, List, ListItem, ListState, Paragraph, Tabs,
+    },
 };
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
@@ -110,24 +112,6 @@ fn draw_inspector_tabs(
     frame.render_widget(tabs, area);
 }
 
-fn visible_file_range(
-    file_count: usize,
-    selected_index: usize,
-    visible_rows: usize,
-) -> std::ops::Range<usize> {
-    if file_count == 0 || visible_rows == 0 {
-        return 0..0;
-    }
-
-    let selected_index = selected_index.min(file_count - 1);
-
-    let first = selected_index
-        .saturating_sub(visible_rows / 2)
-        .min(file_count.saturating_sub(visible_rows));
-
-    first..(first + visible_rows).min(file_count)
-}
-
 fn draw_files(
     frame: &mut Frame<'_>,
     area: Rect,
@@ -135,6 +119,10 @@ fn draw_files(
     selected_file_index: usize,
     theme: &Theme,
 ) {
+    if area.width == 0 || area.height == 0 {
+        return;
+    }
+
     let Some(download) = state.selected_download() else {
         frame.render_widget(
             Paragraph::new(Span::styled(
@@ -160,28 +148,16 @@ fn draw_files(
     let file_count = download.files.len();
     let selected_index = selected_file_index.min(file_count - 1);
 
-    let visible_range = visible_file_range(file_count, selected_index, usize::from(area.height));
+    let highlight_symbol = format!("{} ", theme.symbols.list_cursor);
+    let highlight_width = UnicodeWidthStr::width(highlight_symbol.as_str());
 
-    if visible_range.is_empty() {
-        return;
-    }
-
-    let lines = download
+    let items = download
         .files
         .iter()
         .enumerate()
-        .skip(visible_range.start)
-        .take(visible_range.len())
         .map(|(index, file)| {
-            let marker = if index == selected_index {
-                theme.symbols.list_cursor
-            } else {
-                " "
-            };
-
             let value = format!(
-                "{} {}/{} {} {} {} / {}",
-                marker,
+                "{}/{} {} {} {} / {}",
                 index + 1,
                 file_count,
                 file.path,
@@ -190,19 +166,26 @@ fn draw_files(
                 format_bytes(file.size),
             );
 
-            let value = truncate_to_width(&value, usize::from(area.width), theme.symbols.ellipsis);
+            let value = truncate_to_width(
+                &value,
+                usize::from(area.width).saturating_sub(highlight_width),
+                theme.symbols.ellipsis,
+            );
 
-            let style = if index == selected_index {
-                theme.selected_style()
-            } else {
-                Style::default().fg(theme.ansi[ANSI_WHITE])
-            };
-
-            Line::from(Span::styled(value, style))
+            ListItem::new(value)
         })
         .collect::<Vec<_>>();
 
-    frame.render_widget(Paragraph::new(lines), area);
+    let list = List::new(items)
+        .style(Style::default().fg(theme.ansi[ANSI_WHITE]))
+        .highlight_style(theme.selected_style())
+        .highlight_symbol(highlight_symbol)
+        .highlight_spacing(HighlightSpacing::Always)
+        .scroll_padding(usize::from(area.height / 2));
+
+    let mut list_state = ListState::default().with_selected(Some(selected_index));
+
+    frame.render_stateful_widget(list, area, &mut list_state);
 }
 
 fn draw_batch_overview(
@@ -607,9 +590,8 @@ pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, context: InspectorDrawCont
 
 #[cfg(test)]
 mod tests {
-    use crate::ui::render::more_info::{visible_file_range, visible_log_range};
-
     use super::truncate_to_width;
+    use crate::ui::render::more_info::visible_log_range;
     use unicode_width::UnicodeWidthStr;
 
     #[test]
@@ -643,27 +625,6 @@ mod tests {
     #[test]
     fn ascii_ellipsis_respects_small_widths() {
         assert_eq!(truncate_to_width("abcdefgh", 2, "..."), "..");
-    }
-
-    #[test]
-    fn file_viewport_keeps_selected_file_visible_near_bottom() {
-        assert_eq!(visible_file_range(10, 8, 4), 6..10);
-    }
-
-    #[test]
-    fn file_viewport_keeps_selected_file_visible_near_top() {
-        assert_eq!(visible_file_range(10, 1, 4), 0..4);
-    }
-
-    #[test]
-    fn file_viewport_handles_lists_shorter_than_the_panel() {
-        assert_eq!(visible_file_range(3, 2, 8), 0..3);
-    }
-
-    #[test]
-    fn file_viewport_handles_empty_lists_and_zero_height() {
-        assert_eq!(visible_file_range(0, 0, 5), 0..0);
-        assert_eq!(visible_file_range(5, 2, 0), 0..0);
     }
 
     #[test]
