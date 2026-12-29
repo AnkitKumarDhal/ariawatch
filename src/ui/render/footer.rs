@@ -11,10 +11,10 @@ use ratatui::{
 fn shortcut_hint(width: u16, managed_mode: bool) -> &'static str {
     match (width, managed_mode) {
         (120.., true) => {
-            "Sp:mark u:clr /:find s:sort a:add h:hist f:files p/r:batch P/R:all x:rm X:del c:grp g:ungroup C:all Tab q:exit"
+            "Sp:mark u:clr /:find s:sort a:add h:hist f:files p/r:batch P/R:all x:rm X:del g:ungroup Tab q:exit"
         }
         (120.., false) => {
-            "Sp:mark u:clr /:find s:sort a:add h:hist f:files p/r:batch P/R:all x:rm c:grp g:ungroup C:all Tab q:quit"
+            "Sp:mark u:clr /:find s:sort a:add h:hist f:files p/r:batch P/R:all x:rm g:ungroup Tab q:quit"
         }
         (110.., true) => {
             "Sp:mark u:clr /:find s:sort a:add h:hist p/r:batch P/R:all x:rm X:del Tab q:exit"
@@ -108,7 +108,8 @@ mod tests {
         assert!(hint.contains("s:sort"));
         assert!(hint.contains("g:ungroup"));
         assert!(hint.contains("p/r:batch"));
-        assert!(hint.contains("C:all"));
+        assert!(!hint.contains("c:grp"));
+        assert!(!hint.contains("C:all"));
     }
 
     #[test]

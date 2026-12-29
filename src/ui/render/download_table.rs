@@ -1,7 +1,5 @@
-use std::{collections::HashSet, time::SystemTime};
-
 use crate::{
-    app_state::{AppState, QueueEntryId, QueueEntryKind, QueueFilter, QueueGroup},
+    app_state::{AppState, QueueEntryId, QueueEntryKind, QueueFilter},
     domain::{download::Download, status::Status},
     ui::{
         Theme,
@@ -16,6 +14,7 @@ use ratatui::{
     text::{Line, Span},
     widgets::{Block, Borders, Cell, List, ListItem, Row, Table},
 };
+use std::time::SystemTime;
 
 // responsive layout constants
 const WIDE_COLUMNS: [Constraint; 6] = [
@@ -103,10 +102,6 @@ fn queue_status_style(status: Status, theme: &Theme) -> Style {
     };
 
     Style::default().fg(color).add_modifier(Modifier::BOLD)
-}
-
-fn group_header(label: String, column_count: u16, style: Style) -> Row<'static> {
-    Row::new([Cell::from(label).column_span(column_count)]).style(style)
 }
 
 struct DownloadRowOptions<'a> {
@@ -279,8 +274,6 @@ fn draw_download_table(
     let column_count = columns.len() as u16;
     let now = SystemTime::now();
 
-    let mut rendered_standalone_groups = HashSet::new();
-
     for entry in &queue_entries {
         match &entry.kind {
             QueueEntryKind::Batch {
@@ -396,65 +389,6 @@ fn draw_download_table(
             }
 
             QueueEntryKind::Standalone(download) => {
-                let group = QueueGroup::from_status(download.status);
-
-                // Keep the existing status-section headings for now.
-                // They will be removed in the dedicated status-group cleanup.
-                if rendered_standalone_groups.insert(group) {
-                    let status_count = queue_entries
-                        .iter()
-                        .filter(|entry| {
-                            matches!(
-                                &entry.kind,
-                                QueueEntryKind::Standalone(candidate)
-                                    if QueueGroup::from_status(candidate.status) == group
-                            )
-                        })
-                        .count();
-
-                    let collapsed = state.is_group_collapsed(group);
-
-                    let selected_in_group = selected_gid.is_some_and(|gid| {
-                        queue_entries.iter().any(|entry| {
-                            matches!(
-                                &entry.kind,
-                                QueueEntryKind::Standalone(candidate)
-                                    if candidate.gid.as_str() == gid
-                                        && QueueGroup::from_status(candidate.status) == group
-                            )
-                        })
-                    });
-
-                    if selected_in_group {
-                        selected_row_index = Some(rows.len());
-                    }
-
-                    let selection_marker = if selected_in_group && collapsed {
-                        theme.symbols.queue_cursor
-                    } else {
-                        " "
-                    };
-
-                    let collapse_marker = if collapsed {
-                        theme.symbols.group_collapsed
-                    } else {
-                        theme.symbols.group_expanded
-                    };
-
-                    rows.push(group_header(
-                        format!(
-                            "{selection_marker} {collapse_marker} {} ({status_count})",
-                            group.label()
-                        ),
-                        column_count,
-                        queue_status_style(download.status, theme),
-                    ));
-                }
-
-                if state.is_group_collapsed(group) {
-                    continue;
-                }
-
                 if Some(download.gid.as_str()) == selected_gid {
                     selected_row_index = Some(rows.len());
                 }
@@ -550,39 +484,9 @@ fn draw_download_table(
 mod tests {
     use super::column_constraints;
     use crate::{
-        app_state::QueueGroup,
         config::ThemeConfig,
-        domain::status::Status,
         ui::{Theme, render::download_table::row_selection_prefix},
     };
-
-    #[test]
-    fn active_and_seeding_share_the_active_queue_group() {
-        assert_eq!(QueueGroup::from_status(Status::Active), QueueGroup::Active);
-        assert_eq!(QueueGroup::from_status(Status::Seeding), QueueGroup::Active);
-    }
-
-    #[test]
-    fn waiting_and_paused_have_distinct_queue_groups() {
-        assert_eq!(
-            QueueGroup::from_status(Status::Waiting),
-            QueueGroup::Waiting
-        );
-        assert_eq!(QueueGroup::from_status(Status::Paused), QueueGroup::Paused);
-    }
-
-    #[test]
-    fn terminal_statuses_have_separate_queue_groups() {
-        assert_eq!(
-            QueueGroup::from_status(Status::Complete),
-            QueueGroup::Completed
-        );
-        assert_eq!(QueueGroup::from_status(Status::Error), QueueGroup::Error);
-        assert_eq!(
-            QueueGroup::from_status(Status::Removed),
-            QueueGroup::Removed
-        );
-    }
 
     #[test]
     fn wide_terminal_shows_all_six_columns() {

@@ -77,52 +77,6 @@ impl QueueFilter {
             Self::Removed => status == Status::Removed,
         }
     }
-
-    pub fn group(self) -> Option<QueueGroup> {
-        match self {
-            Self::All => None,
-            Self::Active => Some(QueueGroup::Active),
-            Self::Waiting => Some(QueueGroup::Waiting),
-            Self::Paused => Some(QueueGroup::Paused),
-            Self::Completed => Some(QueueGroup::Completed),
-            Self::Error => Some(QueueGroup::Error),
-            Self::Removed => Some(QueueGroup::Removed),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum QueueGroup {
-    Active,
-    Waiting,
-    Paused,
-    Completed,
-    Error,
-    Removed,
-}
-
-impl QueueGroup {
-    pub fn from_status(status: Status) -> Self {
-        match status {
-            Status::Active | Status::Seeding => Self::Active,
-            Status::Waiting => Self::Waiting,
-            Status::Paused => Self::Paused,
-            Status::Complete => Self::Completed,
-            Status::Error => Self::Error,
-            Status::Removed => Self::Removed,
-        }
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Active => "ACTIVE",
-            Self::Waiting => "WAITING",
-            Self::Paused => "PAUSED",
-            Self::Completed => "COMPLETED",
-            Self::Error => "ERROR",
-            Self::Removed => "REMOVED",
-        }
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -237,7 +191,6 @@ pub struct AppState {
     removed_gids: HashSet<String>,
     first_seen_at: HashMap<String, String>,
     filter: QueueFilter,
-    collapsed_groups: HashSet<QueueGroup>,
     collapsed_batch_groups: HashSet<i64>,
     marked_gids: HashSet<String>,
     search_query: String,
@@ -253,7 +206,6 @@ impl AppState {
             removed_gids: HashSet::new(),
             first_seen_at: HashMap::new(),
             filter: QueueFilter::All,
-            collapsed_groups: HashSet::new(),
             collapsed_batch_groups: HashSet::new(),
             marked_gids: HashSet::new(),
             search_query: String::new(),
@@ -458,12 +410,7 @@ impl AppState {
         for entry in self.queue_entries() {
             match entry.kind {
                 QueueEntryKind::Standalone(download) => {
-                    if !self
-                        .collapsed_groups
-                        .contains(&QueueGroup::from_status(download.status))
-                    {
-                        items.push(QueueEntryId::Download(download.gid.clone()));
-                    }
+                    items.push(QueueEntryId::Download(download.gid.clone()));
                 }
 
                 QueueEntryKind::Batch {
@@ -657,7 +604,6 @@ impl AppState {
         replacement.search_query = self.search_query.clone();
         replacement.sort_mode = self.sort_mode;
         replacement.removed_gids = self.removed_gids.clone();
-        replacement.collapsed_groups = self.collapsed_groups.clone();
         replacement.collapsed_batch_groups = self.collapsed_batch_groups.clone();
 
         for download in downloads {
@@ -739,25 +685,6 @@ impl AppState {
 
         self.downloads
             .sort_by(|left, right| compare_download_order(left, right, timestamps, sort_mode));
-    }
-
-    pub fn is_group_collapsed(&self, group: QueueGroup) -> bool {
-        self.collapsed_groups.contains(&group)
-    }
-
-    pub fn toggle_group(&mut self, group: QueueGroup) -> bool {
-        if self.collapsed_groups.remove(&group) {
-            self.ensure_selection_visible();
-            false
-        } else {
-            self.collapsed_groups.insert(group);
-            true
-        }
-    }
-
-    pub fn expand_all_groups(&mut self) {
-        self.collapsed_groups.clear();
-        self.ensure_selection_visible();
     }
 
     pub fn is_batch_collapsed(&self, group_id: i64) -> bool {
@@ -1254,166 +1181,43 @@ mod tests {
     }
 
     #[test]
-    fn collapsing_group_hides_rows_but_preserves_download_state() {
+    fn standalone_downloads_of_all_statuses_remain_visible_and_navigable() {
         let mut state = AppState::new();
 
-        state
-            .add_download(make_download_with_status(
-                "active",
-                "active.zip",
-                Status::Active,
-            ))
-            .unwrap();
-
-        state
-            .add_download(make_download_with_status(
-                "waiting",
-                "waiting.zip",
-                Status::Waiting,
-            ))
-            .unwrap();
-
-        assert!(state.toggle_group(QueueGroup::Active));
-
-        assert_eq!(state.filtered_downloads().count(), 2);
-        assert_eq!(
-            state.visible_queue_items(),
-            vec![QueueEntryId::Download(String::from("waiting"))]
-        );
-
-        assert_eq!(
-            state
-                .selected_download()
-                .map(|download| download.gid.as_str()),
-            Some("active")
-        );
-
-        assert!(state.is_group_collapsed(QueueGroup::Active));
-    }
-
-    #[test]
-    fn expanding_group_restores_its_downloads() {
-        let mut state = AppState::new();
-
-        state
-            .add_download(make_download_with_status(
-                "active",
-                "active.zip",
-                Status::Active,
-            ))
-            .unwrap();
-
-        assert!(state.toggle_group(QueueGroup::Active));
-        assert!(state.visible_queue_items().is_empty());
-
-        assert!(!state.toggle_group(QueueGroup::Active));
-        assert_eq!(
-            state.visible_queue_items(),
-            vec![QueueEntryId::Download(String::from("active"))]
-        );
-        assert!(!state.is_group_collapsed(QueueGroup::Active));
-    }
-
-    #[test]
-    fn navigation_skips_downloads_in_collapsed_groups() {
-        let mut state = AppState::new();
-
-        for (gid, status) in [
+        let downloads = [
             ("active", Status::Active),
+            ("seeding", Status::Seeding),
             ("waiting", Status::Waiting),
             ("paused", Status::Paused),
-        ] {
+            ("complete", Status::Complete),
+            ("error", Status::Error),
+            ("removed", Status::Removed),
+        ];
+
+        for (gid, status) in downloads {
             state
                 .add_download(make_download_with_status(gid, gid, status))
                 .unwrap();
         }
 
-        state.toggle_group(QueueGroup::Waiting);
+        let expected = vec![
+            QueueEntryId::Download(String::from("active")),
+            QueueEntryId::Download(String::from("seeding")),
+            QueueEntryId::Download(String::from("waiting")),
+            QueueEntryId::Download(String::from("paused")),
+            QueueEntryId::Download(String::from("complete")),
+            QueueEntryId::Download(String::from("error")),
+            QueueEntryId::Download(String::from("removed")),
+        ];
 
-        assert_eq!(
-            state.visible_queue_items(),
-            vec![
-                QueueEntryId::Download(String::from("active")),
-                QueueEntryId::Download(String::from("paused"))
-            ]
-        );
+        assert_eq!(state.visible_queue_items(), expected);
 
-        state.select_next();
-
-        assert_eq!(state.selected_gid(), Some("paused"));
-    }
-
-    #[test]
-    fn collapsed_groups_survive_snapshot_replacement() {
-        let mut state = AppState::new();
-
-        state
-            .add_download(make_download_with_status(
-                "active",
-                "active.zip",
-                Status::Active,
-            ))
-            .unwrap();
-
-        state.toggle_group(QueueGroup::Active);
-
-        state
-            .replace_downloads(vec![make_download_with_status(
-                "active",
-                "active-updated.zip",
-                Status::Active,
-            )])
-            .unwrap();
-
-        assert!(state.is_group_collapsed(QueueGroup::Active));
-        assert_eq!(state.filtered_downloads().count(), 1);
-        assert!(state.visible_queue_items().is_empty());
-    }
-
-    #[test]
-    fn navigation_moves_past_a_collapsed_selected_group() {
-        let mut state = AppState::new();
-
-        for (gid, status) in [
-            ("active", Status::Active),
-            ("waiting", Status::Waiting),
-            ("paused", Status::Paused),
+        for expected_gid in [
+            "seeding", "waiting", "paused", "complete", "error", "removed", "active",
         ] {
-            state
-                .add_download(make_download_with_status(gid, gid, status))
-                .unwrap();
+            state.select_next();
+            assert_eq!(state.selected_gid(), Some(expected_gid));
         }
-
-        state.select_next();
-        assert_eq!(state.selected_gid(), Some("waiting"));
-
-        state.toggle_group(QueueGroup::Waiting);
-        state.select_next();
-
-        assert_eq!(state.selected_gid(), Some("active"));
-    }
-
-    #[test]
-    fn reverse_navigation_moves_before_a_collapsed_selected_group() {
-        let mut state = AppState::new();
-
-        for (gid, status) in [
-            ("active", Status::Active),
-            ("waiting", Status::Waiting),
-            ("paused", Status::Paused),
-        ] {
-            state
-                .add_download(make_download_with_status(gid, gid, status))
-                .unwrap();
-        }
-
-        state.select_next();
-        assert_eq!(state.selected_gid(), Some("waiting"));
-
-        state.toggle_group(QueueGroup::Waiting);
-        state.select_previous();
-
-        assert_eq!(state.selected_gid(), Some("paused"));
     }
 
     #[test]
@@ -1896,9 +1700,8 @@ mod tests {
 
         state.select_next();
         assert_eq!(state.selected_gid(), Some("third"));
-        state.toggle_group(QueueGroup::Paused);
 
-        // Batch children remain visible even when their status group is collapsed.
+        // Batch children remain visible alongside standalone downloads.
         assert_eq!(
             state.visible_queue_items(),
             vec![
