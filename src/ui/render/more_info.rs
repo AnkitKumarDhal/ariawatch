@@ -16,7 +16,8 @@ use ratatui::{
     style::{Modifier, Style},
     text::{Line, Span},
     widgets::{
-        Block, Borders, Gauge, HighlightSpacing, List, ListItem, ListState, Paragraph, Tabs,
+        Block, Borders, Gauge, HighlightSpacing, List, ListItem, ListState, Paragraph, Scrollbar,
+        ScrollbarOrientation, ScrollbarState, Tabs,
     },
 };
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
@@ -261,22 +262,22 @@ fn draw_batch_overview(
     frame.render_widget(gauge, gauge_area);
 }
 
-fn visible_log_range(
+fn paragraph_scroll_window(
     entry_count: usize,
-    scroll: usize,
+    scroll_from_newest: usize,
     visible_rows: usize,
-) -> std::ops::Range<usize> {
+) -> (usize, u16) {
     if entry_count == 0 || visible_rows == 0 {
-        return 0..0;
+        return (0, 0);
     }
 
     let max_scroll = entry_count.saturating_sub(visible_rows);
-    let scroll = scroll.min(max_scroll);
+    let content_offset = max_scroll.saturating_sub(scroll_from_newest.min(max_scroll));
+    let window_start = content_offset.saturating_sub(usize::from(u16::MAX));
+    let paragraph_offset =
+        u16::try_from(content_offset.saturating_sub(window_start)).unwrap_or(u16::MAX);
 
-    let end = entry_count.saturating_sub(scroll);
-    let start = end.saturating_sub(visible_rows);
-
-    start..end
+    (window_start, paragraph_offset)
 }
 
 fn draw_session_log(
@@ -299,10 +300,33 @@ fn draw_session_log(
         return;
     }
 
-    let visible_range = visible_log_range(entries.len(), scroll, usize::from(area.height));
+    // Reserve the rightmost column for the scrollbar only
+    // when the content actually exceeds the viewport.
+    let show_scrollbar = entries.len() > usize::from(area.height) && area.width > 1;
 
-    let lines = entries[visible_range]
+    let (text_area, scrollbar_area) = if show_scrollbar {
+        let columns = Layout::default()
+            .direction(Direction::Horizontal)
+            .constraints([Constraint::Min(0), Constraint::Length(1)])
+            .split(area);
+
+        (columns[0], Some(columns[1]))
+    } else {
+        (area, None)
+    };
+
+    let visible_rows = usize::from(text_area.height);
+
+    let (window_start, paragraph_offset) =
+        paragraph_scroll_window(entries.len(), scroll, visible_rows);
+
+    // This is also the global top-origin position used by
+    // the scrollbar, not the local Paragraph offset.
+    let scrollbar_position = window_start + usize::from(paragraph_offset);
+
+    let lines = entries
         .iter()
+        .skip(window_start)
         .map(|entry| {
             let (label, color) = match entry.level {
                 SessionLogLevel::Info => ("INFO", theme.muted),
@@ -312,6 +336,7 @@ fn draw_session_log(
             };
 
             let elapsed = entry.elapsed.as_secs();
+
             let prefix = format!(
                 "+{:02}:{:02}:{:02} {:<5} ",
                 elapsed / 3600,
@@ -322,7 +347,8 @@ fn draw_session_log(
 
             let message = truncate_to_width(
                 &entry.message,
-                usize::from(area.width).saturating_sub(UnicodeWidthStr::width(prefix.as_str())),
+                usize::from(text_area.width)
+                    .saturating_sub(UnicodeWidthStr::width(prefix.as_str())),
                 theme.symbols.ellipsis,
             );
 
@@ -336,7 +362,29 @@ fn draw_session_log(
         })
         .collect::<Vec<_>>();
 
-    frame.render_widget(Paragraph::new(lines), area);
+    let paragraph = Paragraph::new(lines).scroll((paragraph_offset, 0));
+
+    frame.render_widget(paragraph, text_area);
+
+    if let Some(scrollbar_area) = scrollbar_area {
+        let scrollbar = Scrollbar::new(ScrollbarOrientation::VerticalRight)
+            .begin_symbol(None)
+            .end_symbol(None)
+            .thumb_symbol(theme.symbols.list_cursor)
+            .track_symbol(Some(theme.symbols.separator))
+            .thumb_style(
+                Style::default()
+                    .fg(theme.accent)
+                    .add_modifier(Modifier::BOLD),
+            )
+            .track_style(Style::default().fg(theme.border));
+
+        let mut scrollbar_state = ScrollbarState::new(entries.len())
+            .position(scrollbar_position)
+            .viewport_content_length(visible_rows);
+
+        frame.render_stateful_widget(scrollbar, scrollbar_area, &mut scrollbar_state);
+    }
 }
 
 pub(super) struct InspectorDrawContext<'a> {
@@ -590,8 +638,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, context: InspectorDrawCont
 
 #[cfg(test)]
 mod tests {
-    use super::truncate_to_width;
-    use crate::ui::render::more_info::visible_log_range;
+    use super::{paragraph_scroll_window, truncate_to_width};
     use unicode_width::UnicodeWidthStr;
 
     #[test]
@@ -628,24 +675,32 @@ mod tests {
     }
 
     #[test]
-    fn log_viewport_shows_newest_entries_by_default() {
-        assert_eq!(visible_log_range(20, 0, 5), 15..20);
+    fn log_scroll_starts_at_newest_entries() {
+        assert_eq!(paragraph_scroll_window(20, 0, 5), (0, 15));
     }
 
     #[test]
-    fn log_viewport_scrolls_toward_older_entries() {
-        assert_eq!(visible_log_range(20, 3, 5), 12..17);
+    fn log_scroll_moves_toward_older_entries() {
+        assert_eq!(paragraph_scroll_window(20, 3, 5), (0, 12));
     }
 
     #[test]
-    fn log_viewport_clamps_to_oldest_entry() {
-        assert_eq!(visible_log_range(20, usize::MAX, 5), 0..5);
+    fn log_scroll_clamps_to_oldest_entries() {
+        assert_eq!(paragraph_scroll_window(20, usize::MAX, 5), (0, 0));
     }
 
     #[test]
-    fn log_viewport_handles_short_and_empty_logs() {
-        assert_eq!(visible_log_range(3, 0, 5), 0..3);
-        assert_eq!(visible_log_range(0, 0, 5), 0..0);
-        assert_eq!(visible_log_range(5, 0, 0), 0..0);
+    fn log_scroll_handles_short_and_empty_logs() {
+        assert_eq!(paragraph_scroll_window(3, 0, 5), (0, 0));
+        assert_eq!(paragraph_scroll_window(0, 0, 5), (0, 0));
+        assert_eq!(paragraph_scroll_window(5, 0, 0), (0, 0));
+    }
+
+    #[test]
+    fn log_scroll_supports_more_than_u16_max_entries() {
+        let (start, offset) = paragraph_scroll_window(70_000, 0, 5);
+
+        assert_eq!(start, 4_460);
+        assert_eq!(offset, u16::MAX);
     }
 }
