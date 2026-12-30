@@ -1263,44 +1263,28 @@ fn help_shortcut_table(entries: &[(&str, &str)], theme: &Theme) -> Table<'static
     Table::new(rows, [Constraint::Length(14), Constraint::Min(0)]).column_spacing(1)
 }
 
-pub(super) fn draw_help_dialog(frame: &mut Frame<'_>, managed_mode: bool, theme: &Theme) {
-    let area = centered_rect(
-        Constraint::Percentage(86),
-        Constraint::Length(20),
-        frame.area(),
-    );
-
-    frame.render_widget(Clear, area);
-
-    let block = dialog_block(theme)
-        .padding(Padding::horizontal(2))
-        .title(" Keyboard Shortcuts ")
-        .title_alignment(Alignment::Center)
-        .title_style(
-            Style::default()
-                .fg(theme.accent)
-                .add_modifier(Modifier::BOLD),
-        );
-
-    let inner = block.inner(area);
-    frame.render_widget(block, area);
-
+fn draw_help_section(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    heading: &str,
+    entries: &[(&str, &str)],
+    theme: &Theme,
+) {
     let sections = Layout::default()
         .direction(Direction::Vertical)
-        .constraints([Constraint::Min(0), Constraint::Length(1)])
-        .split(inner);
-
-    let columns = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([Constraint::Percentage(50), Constraint::Percentage(50)])
-        .spacing(2)
-        .split(sections[0]);
+        .constraints([Constraint::Length(1), Constraint::Min(0)])
+        .split(area);
 
     let heading_style = Style::default()
         .fg(theme.accent)
         .add_modifier(Modifier::BOLD);
 
-    // QUEUE
+    frame.render_widget(Paragraph::new(heading).style(heading_style), sections[0]);
+
+    frame.render_widget(help_shortcut_table(entries, theme), sections[1]);
+}
+
+pub(super) fn draw_help_dialog(frame: &mut Frame<'_>, managed_mode: bool, theme: &Theme) {
     let mut queue_shortcuts = vec![
         ("↑/↓  j/k", "Move selection"),
         ("Space", "Mark / unmark"),
@@ -1319,43 +1303,9 @@ pub(super) fn draw_help_dialog(frame: &mut Frame<'_>, managed_mode: bool, theme:
 
     queue_shortcuts.extend([("g", "Ungroup batch"), ("PgUp/Dn", "Page navigation")]);
 
-    let left_sections = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([Constraint::Length(1), Constraint::Min(0)])
-        .split(columns[0]);
-
-    frame.render_widget(
-        Paragraph::new("QUEUE").style(heading_style),
-        left_sections[0],
-    );
-
-    frame.render_widget(
-        help_shortcut_table(&queue_shortcuts, theme),
-        left_sections[1],
-    );
-
-    // APPLICATION, FILTERS AND INSPECTOR
-    let right_sections = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Length(1),
-            Constraint::Length(8),
-            Constraint::Length(1),
-            Constraint::Length(2),
-            Constraint::Length(1),
-            Constraint::Length(4),
-        ])
-        .split(columns[1]);
-
-    frame.render_widget(
-        Paragraph::new("APPLICATION").style(heading_style),
-        right_sections[0],
-    );
-
     let application_shortcuts = [
         ("?", "Close help"),
         ("Tab/Shift+Tab", "Switch panes"),
-        ("Ctrl+D/U", "Half-page in lists"),
         ("a", "Add download"),
         ("h", "Download history"),
         ("f", "Open selected files"),
@@ -1363,30 +1313,10 @@ pub(super) fn draw_help_dialog(frame: &mut Frame<'_>, managed_mode: bool, theme:
         ("q", "Exit / close dialog"),
     ];
 
-    frame.render_widget(
-        help_shortcut_table(&application_shortcuts, theme),
-        right_sections[1],
-    );
-
-    frame.render_widget(
-        Paragraph::new("FILTERS").style(heading_style),
-        right_sections[2],
-    );
-
     let filter_shortcuts = [
         ("↑/↓  j/k", "Move filters"),
         ("[ / ]", "Previous / next filter"),
     ];
-
-    frame.render_widget(
-        help_shortcut_table(&filter_shortcuts, theme),
-        right_sections[3],
-    );
-
-    frame.render_widget(
-        Paragraph::new("INSPECTOR").style(heading_style),
-        right_sections[4],
-    );
 
     let inspector_shortcuts = [
         ("← / →", "Switch tabs"),
@@ -1395,16 +1325,95 @@ pub(super) fn draw_help_dialog(frame: &mut Frame<'_>, managed_mode: bool, theme:
         ("Home / End", "Oldest / newest log"),
     ];
 
-    frame.render_widget(
-        help_shortcut_table(&inspector_shortcuts, theme),
-        right_sections[5],
+    // Calculate each row's required height from its actual content.
+    let top_height = queue_shortcuts.len().max(application_shortcuts.len()) + 1;
+    let bottom_height = filter_shortcuts.len().max(inspector_shortcuts.len()) + 1;
+    let desired_height = top_height + bottom_height + 2 + 2;
+
+    // Keep the dialog compact on wide terminals.
+    let width = frame.area().width.saturating_sub(2).min(100);
+
+    let height = u16::try_from(desired_height)
+        .unwrap_or(u16::MAX)
+        .min(frame.area().height);
+
+    let area = centered_rect(
+        Constraint::Length(width),
+        Constraint::Length(height),
+        frame.area(),
+    );
+
+    frame.render_widget(Clear, area);
+
+    let block = dialog_block(theme)
+        .padding(Padding::horizontal(2))
+        .title(" Keyboard Shortcuts ")
+        .title_alignment(Alignment::Center)
+        .title_style(
+            Style::default()
+                .fg(theme.accent)
+                .add_modifier(Modifier::BOLD),
+        );
+
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+
+    // Divide the dialog into two horizontal rows.
+    let rows = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(top_height as u16),
+            Constraint::Length(1),
+            Constraint::Length(bottom_height as u16),
+            Constraint::Length(1),
+        ])
+        .split(inner);
+
+    // Split the upper row into QUEUE and APPLICATION.
+    let top_columns = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([Constraint::Percentage(50), Constraint::Percentage(50)])
+        .spacing(4)
+        .split(rows[0]);
+
+    // Split the lower row into FILTERS and INSPECTOR.
+    let bottom_columns = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([Constraint::Percentage(50), Constraint::Percentage(50)])
+        .spacing(4)
+        .split(rows[2]);
+
+    draw_help_section(frame, top_columns[0], "QUEUE", &queue_shortcuts, theme);
+
+    draw_help_section(
+        frame,
+        top_columns[1],
+        "APPLICATION",
+        &application_shortcuts,
+        theme,
+    );
+
+    draw_help_section(
+        frame,
+        bottom_columns[0],
+        "FILTERS",
+        &filter_shortcuts,
+        theme,
+    );
+
+    draw_help_section(
+        frame,
+        bottom_columns[1],
+        "INSPECTOR",
+        &inspector_shortcuts,
+        theme,
     );
 
     frame.render_widget(
         Paragraph::new("Ctrl+D/U: half-page in lists (except log)  ·  Esc / ? / q: close help")
             .alignment(Alignment::Center)
             .style(Style::default().fg(theme.muted)),
-        sections[1],
+        rows[3],
     );
 }
 
