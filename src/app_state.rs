@@ -192,6 +192,7 @@ pub struct AppState {
     first_seen_at: HashMap<String, String>,
     filter: QueueFilter,
     collapsed_batch_groups: HashSet<i64>,
+    collapsed_torrents: HashSet<String>,
     marked_gids: HashSet<String>,
     search_query: String,
     sort_mode: QueueSortMode,
@@ -207,6 +208,7 @@ impl AppState {
             first_seen_at: HashMap::new(),
             filter: QueueFilter::All,
             collapsed_batch_groups: HashSet::new(),
+            collapsed_torrents: HashSet::new(),
             marked_gids: HashSet::new(),
             search_query: String::new(),
             sort_mode: QueueSortMode::default(),
@@ -461,6 +463,11 @@ impl AppState {
         query.is_empty()
             || download.name.to_lowercase().contains(query)
             || download.gid.to_ascii_lowercase().contains(query)
+            || (download.is_multi_file_torrent()
+                && download
+                    .files
+                    .iter()
+                    .any(|file| file.path.to_lowercase().contains(query)))
     }
 
     pub fn select_next_filter(&mut self) {
@@ -567,6 +574,7 @@ impl AppState {
         self.downloads.remove(index);
         self.first_seen_at.remove(gid);
         self.marked_gids.remove(gid);
+        self.collapsed_torrents.remove(gid);
 
         if was_selected {
             self.selected_entry = None;
@@ -583,6 +591,8 @@ impl AppState {
             return;
         }
 
+        let download_gid = download.gid.clone();
+
         if let Some(existing) = self
             .downloads
             .iter_mut()
@@ -591,6 +601,15 @@ impl AppState {
             *existing = download;
         } else {
             self.downloads.push(download);
+        }
+
+        let remains_multi_file_torrents = self
+            .downloads
+            .iter()
+            .any(|tracked| tracked.gid == download_gid && tracked.is_multi_file_torrent());
+
+        if !remains_multi_file_torrents {
+            self.collapsed_torrents.remove(&download_gid);
         }
 
         self.ensure_selection_visible();
@@ -606,12 +625,24 @@ impl AppState {
         replacement.sort_mode = self.sort_mode;
         replacement.removed_gids = self.removed_gids.clone();
         replacement.collapsed_batch_groups = self.collapsed_batch_groups.clone();
+        replacement.collapsed_torrents = self.collapsed_torrents.clone();
 
         for download in downloads {
             if !replacement.is_removed_gid(&download.gid) {
                 replacement.add_download(download)?;
             }
         }
+
+        let available_torrents = replacement
+            .downloads
+            .iter()
+            .filter(|download| download.is_multi_file_torrent())
+            .map(|download| download.gid.clone())
+            .collect::<HashSet<_>>();
+
+        replacement
+            .collapsed_torrents
+            .retain(|gid| available_torrents.contains(gid));
 
         for download in &replacement.downloads {
             if let Some(timestamp) = self.first_seen_at.get(&download.gid) {
@@ -637,6 +668,7 @@ impl AppState {
         self.selected_entry = replacement.selected_entry;
         self.first_seen_at = replacement.first_seen_at;
         self.marked_gids = replacement.marked_gids;
+        self.collapsed_torrents = replacement.collapsed_torrents;
 
         Ok(())
     }
@@ -704,6 +736,28 @@ impl AppState {
         collapsed
     }
 
+    pub fn is_torrent_collapsed(&self, gid: &str) -> bool {
+        self.collapsed_torrents.contains(gid)
+    }
+
+    pub fn toggle_torrent(&mut self, gid: &str) -> Option<bool> {
+        let is_multi_file_torrent = self
+            .downloads
+            .iter()
+            .any(|download| download.gid == gid && download.is_multi_file_torrent());
+
+        if !is_multi_file_torrent {
+            return None;
+        }
+
+        Some(if self.collapsed_torrents.remove(gid) {
+            false
+        } else {
+            self.collapsed_torrents.insert(gid.to_owned());
+            true
+        })
+    }
+
     pub fn sort_mode(&self) -> QueueSortMode {
         self.sort_mode
     }
@@ -728,7 +782,10 @@ impl AppState {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::status::Status;
+    use crate::domain::{
+        download::{DownloadFile, TorrentStats},
+        status::Status,
+    };
 
     fn make_download(gid: &str, name: &str) -> Download {
         Download {
@@ -749,6 +806,35 @@ mod tests {
     fn make_download_with_status(gid: &str, name: &str, status: Status) -> Download {
         let mut download = make_download(gid, name);
         download.status = status;
+        download
+    }
+
+    fn make_multi_file_torrent(gid: &str, name: &str, status: Status) -> Download {
+        let mut download = make_download_with_status(gid, name, status);
+
+        download.size = 200;
+        download.downloaded = 75;
+
+        download.torrent = Some(TorrentStats {
+            seeders: Some(2),
+            peers: Some(4),
+            upload_speed: Some(0),
+            uploaded: Some(0),
+        });
+
+        download.files = vec![
+            DownloadFile {
+                path: format!("{name}/part-1.bin"),
+                size: 100,
+                downloaded: 75,
+            },
+            DownloadFile {
+                path: format!("{name}/part-2.bin"),
+                size: 100,
+                downloaded: 0,
+            },
+        ];
+
         download
     }
 
@@ -2212,6 +2298,187 @@ mod tests {
                 QueueEntryId::Download(String::from("active")),
                 QueueEntryId::Download(String::from("paused")),
             ]
+        );
+    }
+
+    #[test]
+    fn multi_file_torrent_remains_one_selectable_queue_entry() {
+        let mut state = AppState::new();
+
+        state
+            .add_download(make_multi_file_torrent(
+                "torrent",
+                "Example Torrent",
+                Status::Active,
+            ))
+            .unwrap();
+
+        let entries = state.queue_entries();
+
+        assert_eq!(entries.len(), 1);
+
+        assert!(matches!(
+            &entries[0].kind,
+            QueueEntryKind::Standalone(download)
+                if download.is_multi_file_torrent()
+        ));
+
+        assert_eq!(
+            state.visible_queue_items(),
+            vec![QueueEntryId::Download(String::from("torrent"))]
+        );
+    }
+
+    #[test]
+    fn torrent_collapse_state_toggles_and_survives_snapshots() {
+        let mut state = AppState::new();
+
+        state
+            .add_download(make_multi_file_torrent(
+                "torrent",
+                "Example Torrent",
+                Status::Active,
+            ))
+            .unwrap();
+
+        assert!(!state.is_torrent_collapsed("torrent"));
+
+        assert_eq!(state.toggle_torrent("torrent"), Some(true));
+        assert!(state.is_torrent_collapsed("torrent"));
+
+        state
+            .replace_downloads(vec![make_multi_file_torrent(
+                "torrent",
+                "Example Torrent",
+                Status::Active,
+            )])
+            .unwrap();
+
+        assert!(state.is_torrent_collapsed("torrent"));
+
+        assert_eq!(state.toggle_torrent("torrent"), Some(false));
+        assert!(!state.is_torrent_collapsed("torrent"));
+    }
+
+    #[test]
+    fn removing_torrent_clears_collapse_state() {
+        let mut state = AppState::new();
+
+        state
+            .add_download(make_multi_file_torrent(
+                "torrent",
+                "Example Torrent",
+                Status::Active,
+            ))
+            .unwrap();
+
+        state.toggle_torrent("torrent");
+
+        state.remove_download("torrent").unwrap();
+
+        assert!(!state.is_torrent_collapsed("torrent"));
+    }
+
+    #[test]
+    fn torrent_collapse_state_is_removed_when_metadata_becomes_single_file() {
+        let mut state = AppState::new();
+
+        state
+            .add_download(make_multi_file_torrent(
+                "torrent",
+                "Example Torrent",
+                Status::Active,
+            ))
+            .unwrap();
+
+        state.toggle_torrent("torrent");
+
+        let mut updated = make_multi_file_torrent("torrent", "Example Torrent", Status::Active);
+
+        updated.files.pop();
+
+        state.replace_downloads(vec![updated]).unwrap();
+
+        assert!(!state.is_torrent_collapsed("torrent"));
+    }
+
+    #[test]
+    fn non_torrent_multi_file_download_cannot_be_collapsed() {
+        let mut state = AppState::new();
+
+        let mut download = make_download("ordinary", "multi-file download");
+
+        download.files = vec![
+            DownloadFile {
+                path: String::from("first.bin"),
+                size: 100,
+                downloaded: 0,
+            },
+            DownloadFile {
+                path: String::from("second.bin"),
+                size: 100,
+                downloaded: 0,
+            },
+        ];
+
+        state.add_download(download).unwrap();
+
+        assert_eq!(state.toggle_torrent("ordinary"), None);
+    }
+
+    #[test]
+    fn torrent_can_be_collapsed_inside_a_batch_without_becoming_file_selectable() {
+        let mut state = AppState::new();
+
+        state.replace_batch_groups(vec![BatchGroup {
+            id: 1,
+            name: String::from("torrent-batch"),
+            created_at: String::from("2026-12-25 12:00:00"),
+            removed_at: None,
+            child_gids: vec![String::from("torrent")],
+        }]);
+
+        state
+            .add_download(make_multi_file_torrent(
+                "torrent",
+                "Example Torrent",
+                Status::Active,
+            ))
+            .unwrap();
+
+        let expected = vec![
+            QueueEntryId::Batch(1),
+            QueueEntryId::Download(String::from("torrent")),
+        ];
+
+        assert_eq!(state.visible_queue_items(), expected);
+
+        assert_eq!(state.toggle_torrent("torrent"), Some(true));
+
+        // The torrent's constituent files are display rows, not
+        // additional selectable or independently controllable downloads.
+        assert_eq!(state.visible_queue_items(), expected);
+    }
+
+    #[test]
+    fn searching_a_torrent_file_reveals_its_parent() {
+        let mut state = AppState::new();
+
+        state
+            .add_download(make_multi_file_torrent(
+                "torrent",
+                "Example Torrent",
+                Status::Active,
+            ))
+            .unwrap();
+
+        state.set_search_query(String::from("part-2.bin"));
+
+        assert_eq!(state.queue_entries().len(), 1);
+
+        assert_eq!(
+            state.selected_entry_id(),
+            Some(&QueueEntryId::Download(String::from("torrent")))
         );
     }
 }

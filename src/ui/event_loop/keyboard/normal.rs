@@ -246,10 +246,21 @@ pub(super) fn handle(
                 .selected_batch_group()
                 .map(|group| (group.id, group.name.clone()));
 
+            let selected_torrent = state
+                .selected_download()
+                .filter(|download| download.is_multi_file_torrent())
+                .map(|download| (download.gid.clone(), download.name.clone()));
+
             if let Some((group_id, group_name)) = selected_batch {
                 let collapsed = state.toggle_batch_group(group_id);
                 let action = if collapsed { "Collapsed" } else { "Expanded" };
                 ui.status_message = format!("{action} batch '{group_name}'");
+                ui.redraw_needed = true;
+            } else if let Some((gid, torrent_name)) = selected_torrent
+                && let Some(collapsed) = state.toggle_torrent(&gid)
+            {
+                let action = if collapsed { "Collapsed" } else { "Expanded" };
+                ui.status_message = format!("{action} torrent '{torrent_name}'");
                 ui.redraw_needed = true;
             }
         }

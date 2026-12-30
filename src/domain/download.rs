@@ -65,12 +65,16 @@ impl Download {
     pub fn is_multi_file(&self) -> bool {
         self.files.len() > 1
     }
+
+    pub fn is_multi_file_torrent(&self) -> bool {
+        self.torrent.is_some() && self.is_multi_file()
+    }
 }
 
 // These f**king tests <~3
 #[cfg(test)]
 mod tests {
-    use crate::domain::download::Download;
+    use crate::domain::download::{Download, DownloadFile, TorrentStats};
     use crate::domain::status::Status;
 
     fn make_download(size: u64, downloaded: u64) -> Download {
@@ -171,5 +175,40 @@ mod tests {
         });
 
         assert!(download.is_multi_file());
+    }
+
+    #[test]
+    fn identifies_multi_file_torrents_only() {
+        let mut download = make_download(200, 0);
+
+        // Multiple files alone do not make it a torrent.
+        download.files = vec![
+            DownloadFile {
+                path: String::from("first.bin"),
+                size: 100,
+                downloaded: 0,
+            },
+            DownloadFile {
+                path: String::from("second.bin"),
+                size: 100,
+                downloaded: 0,
+            },
+        ];
+
+        assert!(!download.is_multi_file_torrent());
+
+        download.torrent = Some(TorrentStats {
+            seeders: Some(2),
+            peers: Some(4),
+            upload_speed: Some(0),
+            uploaded: Some(0),
+        });
+
+        assert!(download.is_multi_file_torrent());
+
+        // A single-file torrent should not become an expandable parent.
+        download.files.pop();
+
+        assert!(!download.is_multi_file_torrent());
     }
 }

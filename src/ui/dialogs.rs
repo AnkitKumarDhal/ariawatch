@@ -1289,7 +1289,7 @@ pub(super) fn draw_help_dialog(frame: &mut Frame<'_>, managed_mode: bool, theme:
         ("↑/↓  j/k", "Move selection"),
         ("Space", "Mark / unmark"),
         ("u", "Clear marks"),
-        ("Enter", "Toggle batch group"),
+        ("Enter", "Expand / collapse batch or torrent"),
         ("/", "Search downloads"),
         ("s / S", "Cycle sort mode"),
         ("p / r", "Pause / resume"),

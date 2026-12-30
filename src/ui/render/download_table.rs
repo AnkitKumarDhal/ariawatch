@@ -14,7 +14,7 @@ use ratatui::{
     text::{Line, Span},
     widgets::{Block, Borders, Cell, List, ListItem, ListState, Row, Table, TableState},
 };
-use std::time::SystemTime;
+use std::{path::Path, time::SystemTime};
 
 // responsive layout constants
 const WIDE_COLUMNS: [Constraint; 6] = [
@@ -117,6 +117,7 @@ struct DownloadRowOptions<'a> {
     show_remaining: bool,
     is_marked: bool,
     is_batch_child: bool,
+    torrent_marker: Option<&'a str>,
 }
 
 fn row_selection_prefix(theme: &Theme, is_selected: bool) -> String {
@@ -151,7 +152,13 @@ fn download_row(
     let remaining = format_bytes(download.remaining_bytes());
     let is_selected = Some(download.gid.as_str()) == options.selected_gid;
 
-    let download_name = if download.is_multi_file() {
+    let download_name = if let Some(marker) = options.torrent_marker {
+        format!(
+            "{marker} {} ({} files)",
+            download.name,
+            download.files.len()
+        )
+    } else if download.is_multi_file() {
         format!("{} ({} files)", download.name, download.files.len())
     } else {
         download.name.clone()
@@ -195,6 +202,83 @@ fn download_row(
     }
 
     Row::new(cells)
+}
+
+fn append_torrent_file_rows(
+    rows: &mut Vec<Row<'static>>,
+    download: &Download,
+    column_count: u16,
+    indentation: usize,
+    theme: &Theme,
+) {
+    let file_count = download.files.len();
+
+    for (index, file) in download.files.iter().enumerate() {
+        let path = Path::new(&file.path);
+
+        let displayed_path = download
+            .directory
+            .as_deref()
+            .and_then(|directory| path.strip_prefix(directory).ok())
+            .unwrap_or(path);
+
+        let percentage = if file.size == 0 {
+            String::from("N/A")
+        } else {
+            format!(
+                "{:.1}%",
+                ((file.downloaded as f64 / file.size as f64) * 100.0).min(100.0)
+            )
+        };
+
+        let progress_color = if file.size > 0 && file.downloaded >= file.size {
+            theme.success
+        } else {
+            theme.muted
+        };
+
+        let file_line = Line::from(vec![
+            Span::raw(format!(
+                "{}{} ",
+                " ".repeat(indentation),
+                theme.symbols.file,
+            )),
+            Span::styled(
+                format!("{}/{} ", index + 1, file_count),
+                Style::default().fg(theme.muted),
+            ),
+            Span::styled(
+                displayed_path.display().to_string(),
+                Style::default().fg(theme.muted),
+            ),
+            Span::styled(
+                format!(
+                    "  {} / {} ({percentage})",
+                    format_bytes(file.downloaded),
+                    format_bytes(file.size),
+                ),
+                Style::default().fg(progress_color),
+            ),
+        ]);
+
+        rows.push(Row::new([Cell::from(file_line).column_span(column_count)]));
+    }
+}
+
+fn torrent_collapse_marker(
+    download: &Download,
+    state: &AppState,
+    theme: &Theme,
+) -> Option<&'static str> {
+    if !download.is_multi_file_torrent() {
+        return None;
+    }
+
+    Some(if state.is_torrent_collapsed(&download.gid) {
+        theme.symbols.group_collapsed
+    } else {
+        theme.symbols.group_expanded
+    })
 }
 
 // top hierarchy renderer
@@ -373,6 +457,10 @@ fn draw_download_table(
                             String::new()
                         };
 
+                        let torrent_marker = torrent_collapse_marker(download, state, theme);
+                        let torrent_collapsed =
+                            torrent_marker.is_some() && state.is_torrent_collapsed(&download.gid);
+
                         rows.push(download_row(
                             download,
                             DownloadRowOptions {
@@ -384,9 +472,14 @@ fn draw_download_table(
                                 show_remaining,
                                 is_marked: state.is_marked(&download.gid),
                                 is_batch_child: true,
+                                torrent_marker,
                             },
                             theme,
                         ));
+
+                        if torrent_marker.is_some() && !torrent_collapsed {
+                            append_torrent_file_rows(&mut rows, download, column_count, 6, theme);
+                        }
                     }
                 }
             }
@@ -402,6 +495,10 @@ fn draw_download_table(
                     String::new()
                 };
 
+                let torrent_marker = torrent_collapse_marker(download, state, theme);
+                let torrent_collapsed =
+                    torrent_marker.is_some() && state.is_torrent_collapsed(&download.gid);
+
                 rows.push(download_row(
                     download,
                     DownloadRowOptions {
@@ -413,9 +510,14 @@ fn draw_download_table(
                         show_remaining,
                         is_marked: state.is_marked(&download.gid),
                         is_batch_child: false,
+                        torrent_marker,
                     },
                     theme,
                 ));
+
+                if torrent_marker.is_some() && !torrent_collapsed {
+                    append_torrent_file_rows(&mut rows, download, column_count, 4, theme);
+                }
             }
         }
     }
@@ -489,7 +591,14 @@ mod tests {
     use super::column_constraints;
     use crate::{
         config::ThemeConfig,
-        ui::{Theme, render::download_table::row_selection_prefix},
+        domain::{
+            download::{Download, DownloadFile, TorrentStats},
+            status::Status,
+        },
+        ui::{
+            Theme,
+            render::download_table::{append_torrent_file_rows, row_selection_prefix},
+        },
     };
 
     #[test]
@@ -578,5 +687,47 @@ mod tests {
             .unwrap();
 
         assert_eq!(state.offset(), 0);
+    }
+
+    #[test]
+    fn torrent_renderer_creates_one_child_row_per_file() {
+        let download = Download {
+            gid: String::from("torrent"),
+            name: String::from("Example Torrent"),
+            size: 200,
+            downloaded: 75,
+            speed: 10,
+            status: Status::Active,
+            files: vec![
+                DownloadFile {
+                    path: String::from("Example/first.bin"),
+                    size: 100,
+                    downloaded: 75,
+                },
+                DownloadFile {
+                    path: String::from("Example/second.bin"),
+                    size: 100,
+                    downloaded: 0,
+                },
+            ],
+            torrent: Some(TorrentStats {
+                seeders: Some(2),
+                peers: Some(4),
+                upload_speed: Some(0),
+                uploaded: Some(0),
+            }),
+            directory: Some(String::from("Example")),
+            source_url: None,
+            error_message: None,
+        };
+
+        let config = ThemeConfig::default();
+        let theme = Theme::from_config(&config);
+
+        let mut rows = Vec::new();
+
+        append_torrent_file_rows(&mut rows, &download, 6, 4, &theme);
+
+        assert_eq!(rows.len(), download.files.len());
     }
 }
