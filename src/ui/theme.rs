@@ -172,17 +172,12 @@ fn resolve_color(value: Option<&str>, fallback: Color) -> Color {
 
 // this one parses the hex color
 fn parse_hex_color(value: &str) -> Option<Color> {
-    let value = value.strip_prefix("#").unwrap_or(value);
-
-    if value.len() != 6 || !value.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+    let hex = value.strip_prefix('#').unwrap_or(value);
+    if hex.len() != 6 || !hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return None;
     }
 
-    let red = u8::from_str_radix(&value[0..2], 16).ok()?;
-    let green = u8::from_str_radix(&value[2..4], 16).ok()?;
-    let blue = u8::from_str_radix(&value[4..6], 16).ok()?;
-
-    Some(Color::Rgb(red, green, blue))
+    format!("#{hex}").parse::<Color>().ok()
 }
 
 // converts r,g,b value into actual Color value
@@ -393,7 +388,10 @@ fn preset_theme(preset: ThemePreset) -> Theme {
 #[cfg(test)]
 mod tests {
     use super::Theme;
-    use crate::config::{ThemeConfig, ThemePreset};
+    use crate::{
+        config::{ThemeConfig, ThemePreset},
+        ui::theme::parse_hex_color,
+    };
     use ratatui::style::{Color, Modifier, Style};
 
     #[test]
@@ -621,5 +619,34 @@ mod tests {
         assert_eq!(symbols.folder, "󰉋");
         assert_eq!(symbols.download_arrow, "↓");
         assert_eq!(symbols.upload_arrow, "↑");
+    }
+
+    #[test]
+    fn parses_six_digit_hex_colors() {
+        assert_eq!(
+            parse_hex_color("#12ABEF"),
+            Some(Color::Rgb(0x12, 0xAB, 0xEF))
+        );
+
+        assert_eq!(
+            parse_hex_color("12ABEF"),
+            Some(Color::Rgb(0x12, 0xAB, 0xEF))
+        );
+    }
+
+    #[test]
+    fn accepts_lowercase_hex_colors() {
+        assert_eq!(parse_hex_color("#abcdef"), Some(Color::Rgb(171, 205, 239)));
+    }
+
+    #[test]
+    fn rejects_invalid_hex_color_formats() {
+        assert_eq!(parse_hex_color("#FFF"), None);
+        assert_eq!(parse_hex_color("#12345"), None);
+        assert_eq!(parse_hex_color("#1234567"), None);
+        assert_eq!(parse_hex_color("#GGGGGG"), None);
+        assert_eq!(parse_hex_color("red"), None);
+        assert_eq!(parse_hex_color("#12 456"), None);
+        assert_eq!(parse_hex_color("#+f+f+f"), None);
     }
 }

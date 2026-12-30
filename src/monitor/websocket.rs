@@ -2,6 +2,7 @@ use crate::logging;
 
 // Handles aria2 websocket notifications and recongition
 use super::MonitorUpdate;
+use reqwest::Url;
 use std::{net::TcpStream, sync::mpsc::Sender, thread, time::Duration};
 use tungstenite::{Message, WebSocket, stream::MaybeTlsStream};
 
@@ -22,15 +23,16 @@ enum WebSocketSessionAction {
 
 // this takes the http endpoint and turns it into websocket url
 fn websocket_url(endpoint: &str) -> Result<String, String> {
-    if let Some(address) = endpoint.strip_prefix("http://") {
-        Ok(format!("ws://{address}"))
-    } else if let Some(address) = endpoint.strip_prefix("https://") {
-        Ok(format!("wss://{address}"))
-    } else {
-        Err(format!(
-            "Cannot derive websocket url from RPC endpoint: {endpoint}"
-        ))
-    }
+    let error = || format!("Cannot derive websocket url from RPC endpoint: {endpoint}");
+    let mut url = Url::parse(endpoint).map_err(|_| error())?;
+    let websocket_scheme = match url.scheme() {
+        "http" => "ws",
+        "https" => "wss",
+        _ => return Err(error()),
+    };
+
+    url.set_scheme(websocket_scheme).map_err(|_| error())?;
+    Ok(url.to_string())
 }
 
 fn parse_lifecycle_notification(payload: &str) -> Option<(String, String)> {
@@ -289,5 +291,24 @@ mod tests {
             parse_lifecycle_notification(payload),
             Some(("aria2.onDownloadPause".to_owned(), "unknown GID".to_owned()))
         );
+    }
+
+    #[test]
+    fn preserves_query_parameters() {
+        assert_eq!(
+            websocket_url("http://localhost:6800/jsonrpc?token=abc").unwrap(),
+            "ws://localhost:6800/jsonrpc?token=abc"
+        );
+    }
+
+    #[test]
+    fn rejects_malformed_urls() {
+        assert!(websocket_url("http://[").is_err());
+    }
+
+    #[test]
+    fn rejects_urls_without_supported_schemes() {
+        assert!(websocket_url("ftp://localhost:6800/jsonrpc").is_err());
+        assert!(websocket_url("file:///tmp/aria2.sock").is_err());
     }
 }
