@@ -1,12 +1,15 @@
-use crossterm::event::{KeyCode, KeyEvent};
-
 use crate::{
     logging,
     ui::{
         TorrentSelectionAction,
-        event_loop::{LoopState, TorrentWorker},
+        dialogs::torrent_selection_visible_rows,
+        event_loop::{
+            LoopState, TorrentWorker,
+            keyboard::{half_page_step, terminal_area},
+        },
     },
 };
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 pub(super) fn handle(key: KeyEvent, ui: &mut LoopState, worker: &TorrentWorker) {
     let Some(selection) = ui.pending_torrent_selection.as_mut() else {
@@ -18,6 +21,22 @@ pub(super) fn handle(key: KeyEvent, ui: &mut LoopState, worker: &TorrentWorker) 
     }
 
     let status_message = match key.code {
+        KeyCode::Char('d') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+            selection.move_by(
+                half_page_step(torrent_selection_visible_rows(terminal_area())),
+                true,
+            );
+            None
+        }
+
+        KeyCode::Char('u') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+            selection.move_by(
+                half_page_step(torrent_selection_visible_rows(terminal_area())),
+                false,
+            );
+            None
+        }
+
         KeyCode::Up | KeyCode::Char('k') => {
             selection.move_previous();
             None

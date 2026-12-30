@@ -1,31 +1,28 @@
 use super::super::state::LoopState;
-use crate::{history::HistoryStore, logging, ui::dialogs::history_visible_rows};
+use crate::{
+    history::HistoryStore,
+    logging,
+    ui::{
+        dialogs::history_visible_rows,
+        event_loop::keyboard::{half_page_step, terminal_area},
+    },
+};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use ratatui::{layout::Rect, widgets::TableState};
+use ratatui::widgets::TableState;
 
 fn move_history_selection(state: &mut TableState, entry_count: usize, steps: usize, forward: bool) {
-    if entry_count == 0 {
-        state.select(None);
-        return;
-    }
+    let selected = state.selected().unwrap_or(0);
 
-    let current = state.selected().unwrap_or(0).min(entry_count - 1);
-
-    let next = if forward {
-        current.saturating_add(steps).min(entry_count - 1)
-    } else {
-        current.saturating_sub(steps)
-    };
-
-    state.select(Some(next));
+    state.select((entry_count > 0).then_some(crate::ui::page_selection(
+        selected,
+        entry_count,
+        steps,
+        forward,
+    )));
 }
 
 fn history_page_step() -> usize {
-    let area = crossterm::terminal::size()
-        .map(|(width, height)| Rect::new(0, 0, width, height))
-        .unwrap_or_else(|_| Rect::new(0, 0, 80, 24));
-
-    (history_visible_rows(area) / 2).max(1)
+    half_page_step(history_visible_rows(terminal_area()))
 }
 
 pub(super) fn handle(key: KeyEvent, ui: &mut LoopState, history: &mut HistoryStore) {

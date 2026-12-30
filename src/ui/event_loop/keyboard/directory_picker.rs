@@ -1,9 +1,13 @@
 use std::path::PathBuf;
 
-use crate::ui::PickerMode;
+use crate::ui::{
+    PickerMode,
+    dialogs::directory_picker_visible_rows,
+    event_loop::keyboard::{half_page_step, terminal_area},
+};
 
 use super::super::state::LoopState;
-use crossterm::event::{KeyCode, KeyEvent};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 fn apply_selected_path(ui: &mut LoopState, path: PathBuf, mode: PickerMode) {
     let Some(path) = path.to_str() else {
@@ -32,6 +36,24 @@ pub(super) fn handle(key: KeyEvent, ui: &mut LoopState) {
     let mode = ui.directory_picker.as_ref().map(|picker| picker.mode());
 
     match key.code {
+        KeyCode::Char('d') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+            if let Some(picker) = ui.directory_picker.as_mut() {
+                picker.move_by(
+                    half_page_step(directory_picker_visible_rows(terminal_area())),
+                    true,
+                );
+            }
+        }
+
+        KeyCode::Char('u') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+            if let Some(picker) = ui.directory_picker.as_mut() {
+                picker.move_by(
+                    half_page_step(directory_picker_visible_rows(terminal_area())),
+                    false,
+                );
+            }
+        }
+
         KeyCode::Up | KeyCode::Char('k') => {
             if let Some(picker) = ui.directory_picker.as_mut() {
                 picker.move_previous();

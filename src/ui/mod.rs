@@ -62,6 +62,25 @@ impl InspectorTab {
     }
 }
 
+pub(super) fn page_selection(
+    current: usize,
+    item_count: usize,
+    steps: usize,
+    forward: bool,
+) -> usize {
+    if item_count == 0 {
+        return 0;
+    }
+
+    let current = current.min(item_count - 1);
+
+    if forward {
+        current.saturating_add(steps).min(item_count - 1)
+    } else {
+        current.saturating_sub(steps)
+    }
+}
+
 // this is the struct that stores the details of the download that was requested to be removed
 #[derive(Debug, Clone)]
 struct PendingRemovalItem {
@@ -564,6 +583,10 @@ impl TorrentSelection {
         if !self.files.is_empty() {
             self.cursor = (self.cursor + 1) % self.files.len()
         }
+    }
+
+    pub(super) fn move_by(&mut self, steps: usize, forward: bool) {
+        self.cursor = page_selection(self.cursor, self.files.len(), steps, forward);
     }
 
     // toggles the seelction of the file under the cursor
@@ -1167,5 +1190,36 @@ mod add_download_form_tests {
 
         assert_eq!(form.focused_field(), 2);
         assert!(form.max_download_limit.is_selecting());
+    }
+}
+
+#[cfg(test)]
+mod page_selection_tests {
+    use super::page_selection;
+
+    #[test]
+    fn moves_forward_by_requested_number_of_rows() {
+        assert_eq!(page_selection(2, 20, 5, true), 7);
+    }
+
+    #[test]
+    fn moves_backward_by_requested_number_of_rows() {
+        assert_eq!(page_selection(12, 20, 5, false), 7);
+    }
+
+    #[test]
+    fn clamps_at_first_and_last_entries() {
+        assert_eq!(page_selection(2, 20, 50, false), 0);
+        assert_eq!(page_selection(18, 20, 50, true), 19);
+    }
+
+    #[test]
+    fn handles_empty_lists() {
+        assert_eq!(page_selection(0, 0, 5, true), 0);
+    }
+
+    #[test]
+    fn clamps_an_out_of_range_current_selection() {
+        assert_eq!(page_selection(50, 10, 1, false), 8);
     }
 }

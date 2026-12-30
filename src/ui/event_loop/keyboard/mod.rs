@@ -9,6 +9,7 @@ use crate::{
     },
 };
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind};
+use ratatui::layout::Rect;
 mod add_input;
 mod directory_picker;
 mod exit_dialog;
@@ -18,6 +19,16 @@ mod normal;
 mod removal;
 mod search;
 mod torrent_selection;
+
+pub(super) fn terminal_area() -> Rect {
+    crossterm::terminal::size()
+        .map(|(width, height)| Rect::new(0, 0, width, height))
+        .unwrap_or_else(|_| Rect::new(0, 0, 80, 24))
+}
+
+pub(super) fn half_page_step(visible_rows: usize) -> usize {
+    (visible_rows / 2).max(1)
+}
 
 fn handle_help_dialog_key(key: KeyCode, ui: &mut LoopState) {
     match key {

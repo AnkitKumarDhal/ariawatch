@@ -138,6 +138,23 @@ impl LoopState {
         };
     }
 
+    pub(super) fn move_inspector_files_by(
+        &mut self,
+        state: &AppState,
+        steps: usize,
+        forward: bool,
+    ) {
+        self.sync_inspector_section(state);
+
+        let file_count = state
+            .selected_download()
+            .map(|download| download.files.len())
+            .unwrap_or(0);
+
+        self.inspector_file_selection =
+            crate::ui::page_selection(self.inspector_file_selection, file_count, steps, forward);
+    }
+
     pub(super) fn set_filter_sidebar_visible(&mut self, visible: bool) {
         self.filter_sidebar_visible = visible;
 
@@ -398,5 +415,20 @@ mod tests {
 
         ui.scroll_session_log_to_bottom();
         assert_eq!(ui.session_log_scroll, 0);
+    }
+
+    #[test]
+    fn inspector_file_page_navigation_clamps() {
+        let app = state_with_multiple_files();
+        let mut ui = LoopState::new();
+
+        ui.move_inspector_files_by(&app, 2, true);
+        assert_eq!(ui.inspector_file_selection, 2);
+
+        ui.move_inspector_files_by(&app, 2, true);
+        assert_eq!(ui.inspector_file_selection, 2);
+
+        ui.move_inspector_files_by(&app, 2, false);
+        assert_eq!(ui.inspector_file_selection, 0);
     }
 }

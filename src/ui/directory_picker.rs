@@ -171,6 +171,10 @@ impl DirectoryPicker {
         }
     }
 
+    pub(super) fn move_by(&mut self, steps: usize, forward: bool) {
+        self.selected = super::page_selection(self.selected, self.entries.len(), steps, forward);
+    }
+
     pub(super) fn toggle_hidden(&mut self) -> Result<bool, String> {
         let show_hidden = !self.show_hidden;
 
@@ -805,6 +809,29 @@ mod tests {
         // l must not select or open the source file.
         picker.enter_selected_directory().unwrap();
         assert_eq!(picker.current_directory(), Some(root.as_path()));
+
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn page_navigation_moves_and_clamps() {
+        let root = test_root();
+
+        for index in 0..5 {
+            fs::create_dir_all(root.join(format!("dir-{index}"))).unwrap();
+        }
+
+        let mut picker =
+            DirectoryPicker::from_directory(root.clone(), PickerMode::Destination).unwrap();
+
+        picker.move_by(3, true);
+        assert_eq!(picker.selected_index(), 3);
+
+        picker.move_by(10, true);
+        assert_eq!(picker.selected_index(), 4);
+
+        picker.move_by(10, false);
+        assert_eq!(picker.selected_index(), 0);
 
         fs::remove_dir_all(root).unwrap();
     }

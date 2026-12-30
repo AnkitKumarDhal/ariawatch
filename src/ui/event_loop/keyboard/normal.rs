@@ -1,13 +1,17 @@
 use super::{super::state::LoopState, operation_feedback};
 use crate::{
-    app_state::AppState,
+    app_state::{AppState, QueueFilter},
     backend::DownloadBackend,
     domain::status::Status,
     history::HistoryStore,
     logging,
     ui::{
         AddDownloadForm, ExitChoice, InspectorTab, PendingRemoval, PendingRemovalItem,
-        SourcePreview, event_loop::DashboardPane,
+        SourcePreview,
+        event_loop::{
+            DashboardPane,
+            keyboard::{half_page_step, terminal_area},
+        },
     },
 };
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -173,6 +177,29 @@ fn session_log_max_scroll(state: &AppState) -> usize {
     logging::session_entry_count().saturating_sub(inspector_visible_rows(state))
 }
 
+fn filter_visible_rows(state: &AppState) -> usize {
+    let inspector_height: usize = match state.selected_download() {
+        Some(download) if download.files.len() > 1 => 13,
+        Some(download) if download.torrent.is_some() => 12,
+        _ => 10,
+    };
+
+    usize::from(terminal_area().height)
+        .saturating_sub(inspector_height + 6)
+        .max(1)
+}
+
+fn move_filter_by(state: &mut AppState, steps: usize, forward: bool) {
+    let current = QueueFilter::ALL
+        .iter()
+        .position(|filter| *filter == state.filter())
+        .unwrap_or(0);
+
+    let next = crate::ui::page_selection(current, QueueFilter::ALL.len(), steps, forward);
+
+    state.set_filter(QueueFilter::ALL[next]);
+}
+
 pub(super) fn handle(
     key: KeyEvent,
     ui: &mut LoopState,
@@ -227,6 +254,22 @@ pub(super) fn handle(
             }
         }
 
+        KeyCode::Char('d')
+            if ui.focused_pane == DashboardPane::Filters
+                && key.modifiers.contains(KeyModifiers::CONTROL) =>
+        {
+            move_filter_by(state, half_page_step(filter_visible_rows(state)), true);
+            ui.redraw_needed = true;
+        }
+
+        KeyCode::Char('u')
+            if ui.focused_pane == DashboardPane::Filters
+                && key.modifiers.contains(KeyModifiers::CONTROL) =>
+        {
+            move_filter_by(state, half_page_step(filter_visible_rows(state)), false);
+            ui.redraw_needed = true;
+        }
+
         KeyCode::Down | KeyCode::Char('j') if ui.focused_pane == DashboardPane::Filters => {
             state.select_next_filter();
             ui.redraw_needed = true;
@@ -244,6 +287,24 @@ pub(super) fn handle(
 
         KeyCode::Right if ui.focused_pane == DashboardPane::Inspector => {
             ui.cycle_inspector_tab(false);
+            ui.redraw_needed = true;
+        }
+
+        KeyCode::Char('d')
+            if ui.focused_pane == DashboardPane::Inspector
+                && ui.inspector_tab == InspectorTab::Files
+                && key.modifiers.contains(KeyModifiers::CONTROL) =>
+        {
+            ui.move_inspector_files_by(state, half_page_step(inspector_visible_rows(state)), true);
+            ui.redraw_needed = true;
+        }
+
+        KeyCode::Char('u')
+            if ui.focused_pane == DashboardPane::Inspector
+                && ui.inspector_tab == InspectorTab::Files
+                && key.modifiers.contains(KeyModifiers::CONTROL) =>
+        {
+            ui.move_inspector_files_by(state, half_page_step(inspector_visible_rows(state)), false);
             ui.redraw_needed = true;
         }
 
@@ -343,7 +404,7 @@ pub(super) fn handle(
                 && key.modifiers.contains(KeyModifiers::CONTROL) =>
         {
             let page_size = queue_visible_rows(state);
-            state.move_selection_by((page_size / 2).max(1), true);
+            state.move_selection_by(half_page_step(page_size), true);
             ui.redraw_needed = true;
         }
 
@@ -352,7 +413,7 @@ pub(super) fn handle(
                 && key.modifiers.contains(KeyModifiers::CONTROL) =>
         {
             let page_size = queue_visible_rows(state);
-            state.move_selection_by((page_size / 2).max(1), false);
+            state.move_selection_by(half_page_step(page_size), false);
             ui.redraw_needed = true;
         }
 

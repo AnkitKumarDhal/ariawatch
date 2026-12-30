@@ -634,7 +634,7 @@ pub(super) fn draw_directory_picker_dialog(
         }
     };
 
-    let footer = format!("{instructions}\n.: toggle hidden entries ({hidden_status})");
+    let footer = format!("{instructions}\n.: toggle hidden ({hidden_status})  Ctrl+D/U: half-page");
 
     frame.render_widget(
         Paragraph::new(footer)
@@ -783,6 +783,65 @@ pub(super) fn history_visible_rows(area: Rect) -> usize {
     usize::from(sections[0].height.saturating_sub(1).max(1))
 }
 
+pub(super) fn directory_picker_visible_rows(frame_area: Rect) -> usize {
+    let area = centered_rect(
+        Constraint::Percentage(72),
+        Constraint::Percentage(75),
+        frame_area,
+    );
+
+    let inner = Block::default().borders(Borders::ALL).inner(area);
+
+    let sections = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(1),
+            Constraint::Min(0),
+            Constraint::Length(2),
+        ])
+        .split(inner);
+
+    usize::from(sections[1].height).max(1)
+}
+
+pub(super) fn torrent_selection_visible_rows(frame_area: Rect) -> usize {
+    let area = centered_rect(
+        Constraint::Percentage(88),
+        Constraint::Percentage(80),
+        frame_area,
+    );
+
+    let inner = Block::default().borders(Borders::ALL).inner(area);
+
+    let sections = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(1),
+            Constraint::Min(0),
+            Constraint::Length(2),
+        ])
+        .split(inner);
+
+    usize::from(sections[1].height.saturating_sub(1).max(1))
+}
+
+pub(super) fn download_files_visible_rows(frame_area: Rect) -> usize {
+    let area = centered_rect(
+        Constraint::Percentage(88),
+        Constraint::Percentage(80),
+        frame_area,
+    );
+
+    let inner = Block::default().borders(Borders::ALL).inner(area);
+
+    let sections = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Min(0), Constraint::Length(1)])
+        .split(inner);
+
+    usize::from(sections[0].height.saturating_sub(1).max(1))
+}
+
 // draws the history dialogbox
 pub(super) fn draw_history_dialog(
     frame: &mut Frame<'_>,
@@ -865,8 +924,11 @@ pub(super) fn draw_history_dialog(
     }
 
     let footer = format!(
-        "{} or j/k: navigate  {}  r: refresh  {}  h/Esc: close",
-        theme.symbols.up_down, theme.symbols.separator, theme.symbols.separator
+        "{} or j/k: navigate  {}  Ctrl+D/U: half-page  {}  r: refresh  {}  h/Esc: close",
+        theme.symbols.up_down,
+        theme.symbols.separator,
+        theme.symbols.separator,
+        theme.symbols.separator
     );
 
     frame.render_widget(
@@ -973,7 +1035,7 @@ pub(super) fn draw_torrent_selection_dialog(
         Some(super::TorrentSelectionAction::Cancelling) => String::from("Cancelling torrent..."),
         None => {
             format!(
-                "{} or j/k: move  {}  Space: toggle  {}  a: select all  {}  n: deselect all  {}  Enter: start  {}  Esc: cancel",
+                "{} or j/k: move  {}  Space: toggle  {}  a: select all  {}  n: deselect all  {}  Enter: start  {}  Esc: cancel\nCtrl+D/U: half-page",
                 theme.symbols.up_down,
                 theme.symbols.separator,
                 theme.symbols.separator,
@@ -1171,8 +1233,8 @@ pub(super) fn draw_download_files_dialog(
     frame.render_widget(table, sections[0]);
 
     let footer = format!(
-        "{} or j/k: navigate  {}  f/Esc: close",
-        theme.symbols.up_down, theme.symbols.separator,
+        "{} or j/k: navigate  {}  Ctrl+D/U: half-page  {}  f/Esc: close",
+        theme.symbols.up_down, theme.symbols.separator, theme.symbols.separator
     );
 
     frame.render_widget(
@@ -1255,11 +1317,7 @@ pub(super) fn draw_help_dialog(frame: &mut Frame<'_>, managed_mode: bool, theme:
         queue_shortcuts.push(("X", "Remove + delete files"));
     }
 
-    queue_shortcuts.extend([
-        ("g", "Ungroup batch"),
-        ("PgUp/Dn", "Page navigation"),
-        ("Ctrl+D/U", "Half-page navigation"),
-    ]);
+    queue_shortcuts.extend([("g", "Ungroup batch"), ("PgUp/Dn", "Page navigation")]);
 
     let left_sections = Layout::default()
         .direction(Direction::Vertical)
@@ -1281,7 +1339,7 @@ pub(super) fn draw_help_dialog(frame: &mut Frame<'_>, managed_mode: bool, theme:
         .direction(Direction::Vertical)
         .constraints([
             Constraint::Length(1),
-            Constraint::Length(7),
+            Constraint::Length(8),
             Constraint::Length(1),
             Constraint::Length(2),
             Constraint::Length(1),
@@ -1297,6 +1355,7 @@ pub(super) fn draw_help_dialog(frame: &mut Frame<'_>, managed_mode: bool, theme:
     let application_shortcuts = [
         ("?", "Close help"),
         ("Tab/Shift+Tab", "Switch panes"),
+        ("Ctrl+D/U", "Half-page in lists"),
         ("a", "Add download"),
         ("h", "Download history"),
         ("f", "Open selected files"),
@@ -1342,7 +1401,7 @@ pub(super) fn draw_help_dialog(frame: &mut Frame<'_>, managed_mode: bool, theme:
     );
 
     frame.render_widget(
-        Paragraph::new("Esc / ? / q: close help")
+        Paragraph::new("Ctrl+D/U: half-page in lists (except log)  ·  Esc / ? / q: close help")
             .alignment(Alignment::Center)
             .style(Style::default().fg(theme.muted)),
         sections[1],
