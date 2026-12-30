@@ -12,7 +12,7 @@ use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, Cell, List, ListItem, ListState, Row, Table},
+    widgets::{Block, Borders, Cell, List, ListItem, ListState, Row, Table, TableState},
 };
 use std::time::SystemTime;
 
@@ -194,13 +194,7 @@ fn download_row(
         cells.push(Cell::from(options.added.to_owned()));
     }
 
-    let row = Row::new(cells);
-
-    if is_selected {
-        row.style(theme.selected_style())
-    } else {
-        row
-    }
+    Row::new(cells)
 }
 
 // top hierarchy renderer
@@ -210,6 +204,7 @@ pub(super) fn draw(
     state: &AppState,
     filter_focused: bool,
     queue_focused: bool,
+    queue_table_state: &mut TableState,
     theme: &Theme,
 ) {
     if area.width >= 100 {
@@ -219,9 +214,16 @@ pub(super) fn draw(
             .split(area);
 
         draw_filter_sidebar(frame, sections[0], state, filter_focused, theme);
-        draw_download_table(frame, sections[1], state, queue_focused, theme);
+        draw_download_table(
+            frame,
+            sections[1],
+            state,
+            queue_focused,
+            queue_table_state,
+            theme,
+        );
     } else {
-        draw_download_table(frame, area, state, queue_focused, theme);
+        draw_download_table(frame, area, state, queue_focused, queue_table_state, theme);
     }
 }
 
@@ -231,6 +233,7 @@ fn draw_download_table(
     area: Rect,
     state: &AppState,
     queue_focused: bool,
+    queue_table_state: &mut TableState,
     theme: &Theme,
 ) {
     let columns = column_constraints(area.width);
@@ -313,13 +316,9 @@ fn draw_download_table(
                     selected_row_index = Some(rows.len());
                 }
 
-                let group_style = if parent_is_selected {
-                    theme.selected_style()
-                } else {
-                    Style::default()
-                        .fg(theme.accent)
-                        .add_modifier(Modifier::BOLD)
-                };
+                let group_style = Style::default()
+                    .fg(theme.accent)
+                    .add_modifier(Modifier::BOLD);
 
                 let representative_label = status_summary
                     .representative_status
@@ -421,16 +420,7 @@ fn draw_download_table(
         }
     }
 
-    let row_capacity = area.height.saturating_sub(3) as usize;
-
-    let first_visible_index = selected_row_index
-        .map(|index| index.saturating_add(1).saturating_sub(row_capacity))
-        .unwrap_or(0);
-
-    let visible_rows = rows
-        .into_iter()
-        .skip(first_visible_index)
-        .take(row_capacity);
+    queue_table_state.select(selected_row_index);
 
     let border_color = if queue_focused {
         theme.accent
@@ -454,9 +444,11 @@ fn draw_download_table(
         format!(" {separator} /{}", state.search_query())
     };
 
-    let table = Table::new(visible_rows, columns)
+    let table = Table::new(rows, columns)
         .header(table_header)
         .column_spacing(1)
+        .row_highlight_style(theme.selected_style())
+        .highlight_symbol("")
         .block(
             Block::default()
                 .borders(Borders::ALL)
@@ -481,11 +473,19 @@ fn draw_download_table(
                 )
         );
 
-    frame.render_widget(table, area);
+    frame.render_stateful_widget(table, area, queue_table_state);
 }
 
 #[cfg(test)]
 mod tests {
+    use ratatui::{
+        Terminal,
+        backend::TestBackend,
+        layout::Constraint,
+        style::Style,
+        widgets::{Row, Table, TableState},
+    };
+
     use super::column_constraints;
     use crate::{
         config::ThemeConfig,
@@ -534,5 +534,49 @@ mod tests {
 
         assert_eq!(prefix, "  ");
         assert!(prefix.is_ascii());
+    }
+
+    #[test]
+    fn table_state_keeps_selected_row_visible() {
+        let backend = TestBackend::new(30, 8);
+        let mut terminal = Terminal::new(backend).unwrap();
+
+        let mut state = TableState::default();
+        state.select(Some(19));
+
+        terminal
+            .draw(|frame| {
+                let rows = (0..20).map(|index| Row::new([index.to_string()]));
+
+                let table = Table::new(rows, [Constraint::Length(20)])
+                    .header(Row::new(["Name"]))
+                    .row_highlight_style(Style::default())
+                    .highlight_symbol("");
+
+                frame.render_stateful_widget(table, frame.area(), &mut state);
+            })
+            .unwrap();
+
+        assert_eq!(state.selected(), Some(19));
+        assert!(state.offset() > 0);
+
+        // Moving back to the first row should restore the
+        // viewport to the top.
+        state.select(Some(0));
+
+        terminal
+            .draw(|frame| {
+                let rows = (0..20).map(|index| Row::new([index.to_string()]));
+
+                let table = Table::new(rows, [Constraint::Length(20)])
+                    .header(Row::new(["Name"]))
+                    .row_highlight_style(Style::default())
+                    .highlight_symbol("");
+
+                frame.render_stateful_widget(table, frame.area(), &mut state);
+            })
+            .unwrap();
+
+        assert_eq!(state.offset(), 0);
     }
 }

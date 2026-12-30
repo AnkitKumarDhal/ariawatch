@@ -421,6 +421,7 @@ pub(super) fn run(
                             source_preview: &ui.source_preview,
                             pending_removal: ui.pending_removal.as_ref(),
                             history_entries: ui.history_view.as_deref(),
+                            queue_table_state: &mut ui.queue_table_state,
                             history_table_state: &mut ui.history_table_state,
                             torrent_selection: ui.pending_torrent_selection.as_ref(),
                             torrent_preparation: ui.pending_torrent_preparation.as_ref(),

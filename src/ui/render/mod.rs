@@ -40,6 +40,7 @@ pub(super) struct DrawContext<'a> {
     pub(super) source_preview: &'a SourcePreview,
     pub(super) pending_removal: Option<&'a PendingRemoval>,
     pub(super) history_entries: Option<&'a [HistoryEntry]>,
+    pub(super) queue_table_state: &'a mut TableState,
     pub(super) history_table_state: &'a mut TableState,
     pub(super) torrent_selection: Option<&'a TorrentSelection>,
     pub(super) torrent_preparation: Option<&'a TorrentPreparation>,
@@ -70,6 +71,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, context: DrawContext<'_>) {
         source_preview,
         pending_removal,
         history_entries,
+        queue_table_state,
         history_table_state,
         torrent_selection,
         torrent_preparation,
@@ -112,6 +114,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, context: DrawContext<'_>) {
         state,
         queue_filter_focused,
         queue_focused,
+        queue_table_state,
         theme,
     ); // Download table content
 
