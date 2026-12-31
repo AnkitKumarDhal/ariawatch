@@ -1,10 +1,10 @@
-use reqwest::{
-    StatusCode,
-    blocking::Client,
-    header::{CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, RANGE},
-    redirect::Policy,
-};
 use std::{fs, path::Path, sync::mpsc, time::Duration};
+use ureq::{
+    Agent, ResponseExt,
+    http::header::{CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, RANGE},
+    tls::{RootCerts, TlsConfig},
+};
+use url::Url;
 
 use crate::{
     aria2::validate_download_uri,
@@ -121,10 +121,7 @@ impl SourcePreview {
             let lower = parsed.value.to_ascii_lowercase();
 
             let result = if lower.starts_with("http://") || lower.starts_with("https://") {
-                match build_client() {
-                    Ok(client) => inspect_http_url(&client, &parsed.value),
-                    Err(error) => LinkCheckResult::Unavailable(error),
-                }
+                inspect_http_url(&build_client(), &parsed.value)
             } else {
                 LinkCheckResult::Unverified(String::from(
                     "aria2 supports this protocol, but automatic inspection currently checks HTTP(S) only",
@@ -285,29 +282,24 @@ impl SourcePreview {
     }
 }
 
-fn build_client() -> Result<Client, String> {
-    Client::builder()
-        .connect_timeout(Duration::from_secs(3))
-        .timeout(Duration::from_secs(6))
-        .redirect(Policy::limited(8))
+fn build_client() -> Agent {
+    Agent::config_builder()
+        .timeout_connect(Some(Duration::from_secs(3)))
+        .timeout_global(Some(Duration::from_secs(6)))
+        .max_redirects(8)
+        .http_status_as_error(false)
         .user_agent(concat!("AriaWatch/", env!("CARGO_PKG_VERSION")))
+        .tls_config(
+            TlsConfig::builder()
+                .root_certs(RootCerts::PlatformVerifier)
+                .build(),
+        )
         .build()
-        .map_err(|error| format!("Could not create source inspector: {error}"))
+        .into()
 }
 
 fn inspect_links(links: &[String]) -> Vec<LinkPreviewEntry> {
-    let client = match build_client() {
-        Ok(client) => client,
-        Err(error) => {
-            return links
-                .iter()
-                .map(|url| LinkPreviewEntry {
-                    url: url.clone(),
-                    result: LinkCheckResult::Unavailable(error.clone()),
-                })
-                .collect();
-        }
-    };
+    let client = build_client();
 
     // Four concurrent checks avoid making a large link file take one timeout per URL.
     let worker_count = links.len().min(4);
@@ -345,7 +337,7 @@ fn inspect_links(links: &[String]) -> Vec<LinkPreviewEntry> {
     ordered.into_iter().flatten().collect()
 }
 
-fn inspect_uri(client: &Client, uri: &str) -> LinkCheckResult {
+fn inspect_uri(client: &Agent, uri: &str) -> LinkCheckResult {
     let lower = uri.to_ascii_lowercase();
 
     if lower.starts_with("http://") || lower.starts_with("https://") {
@@ -359,13 +351,10 @@ fn inspect_uri(client: &Client, uri: &str) -> LinkCheckResult {
     }
 }
 
-fn inspect_http_url(client: &Client, uri: &str) -> LinkCheckResult {
-    let response = match client.head(uri).send() {
-        Ok(response)
-            if response.status() == StatusCode::METHOD_NOT_ALLOWED
-                || response.status() == StatusCode::NOT_IMPLEMENTED =>
-        {
-            match client.get(uri).header(RANGE, "bytes=0-0").send() {
+fn inspect_http_url(client: &Agent, uri: &str) -> LinkCheckResult {
+    let response = match client.head(uri).call() {
+        Ok(response) if matches!(response.status().as_u16(), 405 | 501) => {
+            match client.get(uri).header(RANGE, "bytes=0-0").call() {
                 Ok(response) => response,
                 Err(error) => {
                     return LinkCheckResult::Unavailable(format!("Could not inspect URL: {error}"));
@@ -381,7 +370,7 @@ fn inspect_http_url(client: &Client, uri: &str) -> LinkCheckResult {
     };
 
     let status = response.status().as_u16();
-    let final_url = response.url().to_string();
+    let final_url = response.get_uri().to_string();
 
     let headers = response.headers();
 
@@ -404,11 +393,14 @@ fn inspect_http_url(client: &Client, uri: &str) -> LinkCheckResult {
         .as_deref()
         .and_then(filename_from_disposition)
         .or_else(|| {
-            response.url().path_segments().and_then(|mut segments| {
-                segments
-                    .rfind(|segment| !segment.is_empty())
-                    .map(str::to_owned)
-            })
+            Url::parse(&final_url)
+                .ok()?
+                .path_segments()
+                .and_then(|mut segments| {
+                    segments
+                        .rfind(|segment| !segment.is_empty())
+                        .map(str::to_owned)
+                })
         })
         .unwrap_or_else(|| String::from("Unknown filename"));
 

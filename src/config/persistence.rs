@@ -1,4 +1,5 @@
 use crate::config::UserConfig;
+use crate::secure_fs::is_reparse_point;
 use std::{
     fs::{self, OpenOptions},
     io::{Read, Write},
@@ -23,16 +24,6 @@ const CONFIG_DIR_MODE: u32 = 0o700;
 
 #[cfg(unix)]
 const CONFIG_FILE_MODE: u32 = 0o600;
-
-#[cfg(unix)]
-fn is_reparse_point(metadata: &fs::Metadata) -> bool {
-    metadata.file_type().is_symlink()
-}
-
-#[cfg(windows)]
-fn is_reparse_point(metadata: &fs::Metadata) -> bool {
-    metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
-}
 
 // the name says it all lmao
 fn default_config_contents(config: &UserConfig) -> Result<String, String> {
@@ -152,34 +143,6 @@ pub fn load_or_create(path: &Path) -> Result<UserConfig, String> {
     }
 }
 
-// this one serializes (writes it into temp) and *atomically* replaces it with the existing file (so
-// that there are no broken files that are a result of the operation being somehow, by some godzilla
-// attack, being stopped midway)
-pub fn save(path: &Path, config: &UserConfig) -> Result<(), String> {
-    let parent = parent_dir(path)?;
-    prepare_config_dir(parent)?;
-    validate_existing_file(path)?;
-
-    config
-        .validate()
-        .map_err(|error| format!("Invalid config: {error}"))?;
-
-    let contents = toml::to_string_pretty(config)
-        .map_err(|error| format!("Could not serialize config: {error}"))?;
-
-    let temporary_path = write_temporary_file(path, &contents)?;
-
-    if let Err(error) = fs::rename(&temporary_path, path) {
-        let _ = fs::remove_file(&temporary_path);
-        return Err(format!(
-            "Could not save config file {}: {error}",
-            path.display()
-        ));
-    }
-
-    Ok(())
-}
-
 // this just extracts the parent directory
 fn parent_dir(path: &Path) -> Result<&Path, String> {
     let parent = path
@@ -280,18 +243,6 @@ fn validate_file_metadata(path: &Path, metadata: &fs::Metadata) -> Result<(), St
     }
 
     Ok(())
-}
-
-// checks whether an existing config file is safe (to use)
-fn validate_existing_file(path: &Path) -> Result<(), String> {
-    match fs::symlink_metadata(path) {
-        Ok(metadata) => validate_file_metadata(path, &metadata),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(format!(
-            "Could not inspect configuration file {}: {error}",
-            path.display()
-        )),
-    }
 }
 
 // *safely* opens, validates, reads, and extracts the toml config
@@ -422,7 +373,7 @@ fn write_temporary_file(path: &Path, contents: &str) -> Result<PathBuf, String> 
 #[cfg(test)]
 mod tests {
     use super::super::user::DownloadsConfig;
-    use super::{default_download_directory, load_or_create, save};
+    use super::{default_download_directory, load_or_create};
     use crate::config::UserConfig;
     use std::{
         fs,
@@ -509,26 +460,6 @@ mod tests {
         let config = load_or_create(&path).unwrap();
 
         assert_eq!(config.downloads, DownloadsConfig::default());
-
-        fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
-    fn saves_and_loads_configuration() {
-        let (root, path) = test_path();
-
-        let config = UserConfig {
-            downloads: DownloadsConfig {
-                directory: PathBuf::from("/mnt/storage/downloads"),
-            },
-            ..UserConfig::default()
-        };
-
-        save(&path, &config).unwrap();
-
-        let loaded = load_or_create(&path).unwrap();
-
-        assert_eq!(loaded, config);
 
         fs::remove_dir_all(root).unwrap();
     }
@@ -636,42 +567,6 @@ mod tests {
     }
 
     #[test]
-    fn replaces_existing_configuration_without_leaving_temporary_files() {
-        let (root, path) = test_path();
-
-        let first_config = UserConfig {
-            downloads: DownloadsConfig {
-                directory: PathBuf::from("First"),
-            },
-            ..UserConfig::default()
-        };
-
-        let second_config = UserConfig {
-            downloads: DownloadsConfig {
-                directory: PathBuf::from("Second"),
-            },
-            ..UserConfig::default()
-        };
-
-        save(&path, &first_config).unwrap();
-        save(&path, &second_config).unwrap();
-
-        let loaded = load_or_create(&path).unwrap();
-
-        assert_eq!(loaded, second_config);
-
-        let temporary_files = fs::read_dir(path.parent().unwrap())
-            .unwrap()
-            .filter_map(Result::ok)
-            .filter(|entry| entry.file_name().to_string_lossy().ends_with(".tmp"))
-            .count();
-
-        assert_eq!(temporary_files, 0);
-
-        fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
     fn rejects_invalid_configuration_values() {
         let (root, path) = test_path();
 
@@ -680,22 +575,6 @@ mod tests {
         fs::write(&path, "[aria2]\nmax-concurrent-downloads = 0\n").unwrap();
 
         assert!(load_or_create(&path).is_err());
-
-        fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
-    fn refuses_to_save_invalid_aria2_options() {
-        let (root, path) = test_path();
-
-        let mut config = UserConfig::default();
-        config
-            .aria2
-            .options
-            .insert(String::from("dir"), String::from("/tmp"));
-
-        assert!(save(&path, &config).is_err());
-        assert!(!path.exists());
 
         fs::remove_dir_all(root).unwrap();
     }

@@ -1,4 +1,4 @@
-use crate::aria2::validate_download_uri;
+use crate::aria2::{has_supported_scheme, validate_download_uri};
 use std::path::Path;
 
 /// Normalizes text entered into the Add Download form.
@@ -32,7 +32,7 @@ pub(super) fn parse_source_input(input: &str) -> Result<ParsedSource, String> {
 
     let kind = if value.is_empty() {
         SourceKind::Empty
-    } else if is_supported_uri(&value) {
+    } else if has_supported_scheme(&value) {
         // Let aria2's existing URI validator remain the authority for
         // supported schemes and whitespace validation.
         validate_download_uri(&value)?;
@@ -63,16 +63,6 @@ pub(super) fn parse_source_input(input: &str) -> Result<ParsedSource, String> {
     };
 
     Ok(ParsedSource { value, kind })
-}
-
-fn is_supported_uri(input: &str) -> bool {
-    let lower = input.to_ascii_lowercase();
-
-    [
-        "http://", "https://", "ftp://", "ftps://", "sftp://", "magnet:?",
-    ]
-    .iter()
-    .any(|prefix| lower.starts_with(prefix))
 }
 
 pub(super) fn normalize_text_input(input: &str) -> Result<String, String> {

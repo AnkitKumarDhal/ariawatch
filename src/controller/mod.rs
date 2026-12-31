@@ -9,24 +9,19 @@ use crate::{
 };
 pub use lock::ControllerLock;
 use std::{
-    fs::{self, OpenOptions},
+    fs::{self},
     io::{self, Write},
     path::{Path, PathBuf},
     thread,
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant},
 };
-
-#[cfg(unix)]
-use std::os::unix::fs::OpenOptionsExt;
+use tempfile::NamedTempFile;
 
 #[cfg(windows)]
-use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+use std::os::windows::fs::MetadataExt;
 
 #[cfg(windows)]
-const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
-
-#[cfg(windows)]
-const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0000_0400;
+use crate::secure_fs::{FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_OPEN_REPARSE_POINT};
 
 pub struct ControllerInstance {
     _lock: ControllerLock,
@@ -156,84 +151,21 @@ impl Drop for ControllerInstance {
 }
 
 fn write_pid_automatically(path: &Path, pid: u32) -> Result<(), String> {
-    let timestamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_nanos();
-
-    let temp_path = path.with_file_name(format!(
-        ".controller.pid.{}.{timestamp}.tmp",
-        std::process::id()
-    ));
-
     let result = (|| -> io::Result<()> {
-        let mut options = OpenOptions::new();
-        options.write(true).create_new(true);
-
-        #[cfg(unix)]
-        options
-            .mode(0o600)
-            .custom_flags(libc::O_CLOEXEC | libc::O_NOFOLLOW);
-
-        #[cfg(windows)]
-        options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
-
-        let mut file = options.open(&temp_path)?;
-
-        #[cfg(windows)]
-        {
-            let metadata = file.metadata()?;
-            if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    "Temporary controller PID file is a reparse point",
-                ));
-            }
-        }
-
+        let parent = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
+        let mut file = NamedTempFile::new_in(parent)?;
         writeln!(file, "{pid}")?;
-        file.sync_all()?;
-        drop(file);
-
-        #[cfg(windows)]
-        remove_stale_pid_file(path)?;
-
-        fs::rename(&temp_path, path)?;
-
+        file.as_file().sync_all()?;
+        file.persist(path)?;
         Ok(())
     })();
 
-    if let Err(error) = result {
-        let _ = fs::remove_file(&temp_path);
-
-        return Err(format!(
+    result.map_err(|error| {
+        format!(
             "Could not write controller PID file {}: {error}",
             path.display()
-        ));
-    }
-
-    Ok(())
-}
-
-#[cfg(windows)]
-fn remove_stale_pid_file(path: &Path) -> io::Result<()> {
-    match fs::symlink_metadata(path) {
-        Ok(metadata)
-            if metadata.is_file()
-                && metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0 =>
-        {
-            fs::remove_file(path)
-        }
-
-        Ok(_) => Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "Existing controller PID path is not a regular file",
-        )),
-
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-
-        Err(error) => Err(error),
-    }
+        )
+    })
 }
 
 #[cfg(test)]

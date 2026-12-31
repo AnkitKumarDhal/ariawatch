@@ -20,18 +20,22 @@ pub struct DownloadFileInfo {
     pub paths: Vec<PathBuf>,
 }
 
+pub fn has_supported_scheme(uri: &str) -> bool {
+    const SCHEMES: [&str; 6] = [
+        "http://", "https://", "ftp://", "ftps://", "sftp://", "magnet:?",
+    ];
+    let lower = uri.to_ascii_lowercase();
+    SCHEMES.iter().any(|scheme| lower.starts_with(scheme))
+}
+
 // validates a DD URI before submitting it to aria2 via the build_add_uri_request() function
 pub fn validate_download_uri(uri: &str) -> Result<(), String> {
     let uri = uri.trim();
     if uri.is_empty() || uri.chars().any(char::is_whitespace) {
         return Err(String::from("Download URI is empty or contains whitespace"));
     }
-    let lower = uri.to_ascii_lowercase();
-    let supported = [
-        "http://", "https://", "ftp://", "ftps://", "sftp://", "magnet:?",
-    ];
 
-    if !supported.iter().any(|prefix| lower.starts_with(prefix)) {
+    if has_supported_scheme(uri) {
         return Err(String::from(
             "Unsupported URI scheme; use HTTP(s), FTP(s), SFTP or a magnet URI",
         ));
@@ -137,7 +141,7 @@ fn expect_gid(result: serde_json::Value, method: &str) -> Result<String, String>
 // automatically takes in a URI / magnet and builds the rpc request and submits it to aria2
 pub fn add_uri(endpoint: &str, uri: &str, rpc_secret: Option<&str>) -> Result<String, String> {
     let request = build_add_uri_request(uri, rpc_secret)?;
-    submit_add_uri_request(endpoint, &request)
+    submit_add_request(endpoint, &request, "aria2.addUri")
 }
 
 pub fn add_uri_with_options(
@@ -147,15 +151,13 @@ pub fn add_uri_with_options(
     rpc_secret: Option<&str>,
 ) -> Result<String, String> {
     let request = build_add_uri_request_with_options(uri, options, rpc_secret)?;
-    submit_add_uri_request(endpoint, &request)
+    submit_add_request(endpoint, &request, "aria2.addUri")
 }
 
-fn submit_add_uri_request(endpoint: &str, request: &str) -> Result<String, String> {
+fn submit_add_request(endpoint: &str, request: &str, method: &str) -> Result<String, String> {
     let body = send_rpc_request(endpoint, request)?;
-    let response = parse_rpc_response(&body)?;
-    let result = response.into_result("ariawatch-1")?;
-
-    expect_gid(result, "aria2.addUri")
+    let result = parse_rpc_response(&body)?.into_result("ariawatch-1")?;
+    expect_gid(result, method)
 }
 
 // this one adds a magnet uri and pauses the torrent that comes after fetching the metadata
@@ -165,11 +167,7 @@ pub fn add_magnet_for_selection(
     rpc_secret: Option<&str>,
 ) -> Result<String, String> {
     let request = build_add_magnet_request(uri, rpc_secret)?;
-    let body = send_rpc_request(endpoint, &request)?;
-    let response = parse_rpc_response(&body)?;
-    let result = response.into_result("ariawatch-1")?;
-
-    expect_gid(result, "aria2.addUri")
+    submit_add_request(endpoint, &request, "aria2.addUri")
 }
 
 // this one adds a local torrent file for file selection, in a paused state
@@ -204,11 +202,7 @@ pub fn add_paused_torrent_file(
         .map_err(|error| format!("Could not read torrent file {}: {error}", path.display()))?;
 
     let request = build_add_paused_torrent_request(&contents, rpc_secret)?;
-    let body = send_rpc_request(endpoint, &request)?;
-    let response = parse_rpc_response(&body)?;
-    let result = response.into_result("ariawatch-1")?;
-
-    expect_gid(result, "aria2.addTorrent")
+    submit_add_request(endpoint, &request, "aria2.addTorrent")
 }
 
 // this does the validation part of the GID that is provided to ariawatch

@@ -1,4 +1,7 @@
+use std::{sync::LazyLock, time::Duration};
+
 use serde::{Deserialize, Serialize};
+use ureq::Agent;
 
 // Represents an aria2 JSON-RPC error
 #[derive(Debug, Deserialize)]
@@ -117,23 +120,26 @@ fn format_http_error_detail(body: &str) -> String {
     }
 }
 
-pub fn send_rpc_request(endpoint: &str, request_json: &str) -> Result<String, String> {
-    let client = reqwest::blocking::Client::builder()
-        .timeout(std::time::Duration::from_secs(5))
+static AGENT: LazyLock<Agent> = LazyLock::new(|| {
+    Agent::config_builder()
+        .timeout_global(Some(Duration::from_secs(5)))
+        .http_status_as_error(false)
+        .proxy(None)
         .build()
-        .map_err(|error| format!("Could not create HTTP Client: {error}"))?;
+        .into()
+});
 
-    let response = client
+pub fn send_rpc_request(endpoint: &str, request_json: &str) -> Result<String, String> {
+    let mut response = AGENT
         .post(endpoint)
-        .header(reqwest::header::CONTENT_TYPE, "application/json")
-        .body(request_json.to_owned())
-        .send()
+        .header("Content-Type", "application/json")
+        .send(request_json)
         .map_err(|error| format!("Could not reach aria2 rpc endpoint: {error}"))?;
 
     let status = response.status();
-
     let body = response
-        .text()
+        .body_mut()
+        .read_to_string()
         .map_err(|error| format!("Could not read aria2 response: {error}"))?;
 
     if !status.is_success() {

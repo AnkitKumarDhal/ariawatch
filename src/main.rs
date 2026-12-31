@@ -12,6 +12,7 @@ mod link_file;
 mod logging;
 mod monitor;
 mod paths;
+mod secure_fs;
 mod ui;
 
 use crate::{app::run, cli::Cli, config::RuntimeConfig};

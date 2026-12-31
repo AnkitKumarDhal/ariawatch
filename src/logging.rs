@@ -1,5 +1,6 @@
 // Just simply (not so simple) writes logs to a file in .local/state/ariawatch.log
 use crate::paths::AppPaths;
+use crate::secure_fs::is_reparse_point;
 use std::{
     fs::{self, OpenOptions},
     io::Write,
@@ -13,6 +14,9 @@ use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 
 #[cfg(windows)]
 use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+
+#[cfg(windows)]
+use crate::secure_fs::FILE_FLAG_OPEN_REPARSE_POINT;
 
 const MAX_LOG_SIZE: u64 = 1024 * 1024;
 struct LogFile {
@@ -87,23 +91,6 @@ pub(super) fn session_entry_count() -> usize {
 
 pub(super) fn session_message(message: &str) {
     record_session_entry(SessionLogLevel::Message, message);
-}
-
-// cross-platform separated code
-#[cfg(windows)]
-const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
-
-#[cfg(windows)]
-const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0000_0400;
-
-#[cfg(unix)]
-fn is_reparse_point(metadata: &fs::Metadata) -> bool {
-    metadata.file_type().is_symlink()
-}
-
-#[cfg(windows)]
-fn is_reparse_point(metadata: &fs::Metadata) -> bool {
-    metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
 }
 
 fn open_log_file(path: &Path) -> Result<std::fs::File, String> {

@@ -2,9 +2,9 @@ use crate::logging;
 
 // Handles aria2 websocket notifications and recongition
 use super::MonitorUpdate;
-use reqwest::Url;
 use std::{net::TcpStream, sync::mpsc::Sender, thread, time::Duration};
 use tungstenite::{Message, WebSocket, stream::MaybeTlsStream};
+use url::Url;
 
 // Describes how to handle a websocket MESSAGE
 #[derive(Debug, PartialEq, Eq)]

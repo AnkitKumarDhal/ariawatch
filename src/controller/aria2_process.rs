@@ -1,3 +1,5 @@
+use tempfile::NamedTempFile;
+
 // this bad boi manmages the aria2 instance,,, now we're talking the whole download *management*
 // setup, not just a monitor
 use crate::{
@@ -487,50 +489,16 @@ fn generate_secret() -> Result<String, String> {
 // and this writes the secret file,,, atomically means that it does it in one pass, not overlaying
 // to any other function
 fn write_secret_atomically(path: &Path, value: &str) -> Result<(), String> {
-    let timestamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_nanos();
-
-    let temp_path = path.with_file_name(format!(
-        ".aria2-rpc-secret.{}.{timestamp}.tmp",
-        std::process::id()
-    ));
-
     let result = (|| -> io::Result<()> {
-        let mut options = OpenOptions::new();
-
-        options.write(true).create_new(true);
-
-        #[cfg(unix)]
-        options
-            .mode(0o600)
-            .custom_flags(libc::O_CLOEXEC | libc::O_NOFOLLOW);
-
-        #[cfg(windows)]
-        options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
-
-        let mut file = options.open(&temp_path)?;
-
+        let parent = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
+        let mut file = NamedTempFile::new_in(parent)?;
         file.write_all(value.as_bytes())?;
-
-        #[cfg(unix)]
-        file.set_permissions(fs::Permissions::from_mode(0o600))?;
-
-        file.sync_all()?;
-        drop(file);
-
-        fs::rename(&temp_path, path)?;
-
+        file.as_file().sync_all()?;
+        file.persist(path)?;
         Ok(())
     })();
 
-    if let Err(error) = result {
-        let _ = fs::remove_file(&temp_path);
-        return Err(format!("Could not write RPC secret file: {error}"));
-    }
-
-    Ok(())
+    result.map_err(|error| format!("Could not write RPC secret file: {error}"))
 }
 
 #[cfg(test)]
