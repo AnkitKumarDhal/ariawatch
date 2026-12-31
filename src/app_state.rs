@@ -627,10 +627,15 @@ impl AppState {
         replacement.collapsed_batch_groups = self.collapsed_batch_groups.clone();
         replacement.collapsed_torrents = self.collapsed_torrents.clone();
 
+        let mut seen = HashSet::with_capacity(downloads.len());
         for download in downloads {
             if !replacement.is_removed_gid(&download.gid) {
-                replacement.add_download(download)?;
+                continue;
             }
+            if !seen.insert(download.gid.clone()) {
+                return Err(format!("Download with GID {} already exists", download.gid));
+            }
+            replacement.downloads.push(download);
         }
 
         let available_torrents = replacement

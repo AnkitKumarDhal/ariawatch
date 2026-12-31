@@ -47,6 +47,10 @@ impl SessionLog {
     fn push(&mut self, level: SessionLogLevel, message: &str) {
         let started_at = self.started_at.get_or_insert_with(Instant::now);
 
+        if self.entries.len() >= 500 {
+            self.entries.remove(0);
+        }
+
         self.entries.push(SessionLogEntry {
             elapsed: started_at.elapsed(),
             level,
