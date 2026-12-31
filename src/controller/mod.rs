@@ -21,7 +21,7 @@ use tempfile::NamedTempFile;
 use std::os::windows::fs::MetadataExt;
 
 #[cfg(windows)]
-use crate::secure_fs::{FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_OPEN_REPARSE_POINT};
+use crate::secure_fs::FILE_ATTRIBUTE_REPARSE_POINT;
 
 pub struct ControllerInstance {
     _lock: ControllerLock,

@@ -22,10 +22,10 @@ use std::{
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 
 #[cfg(windows)]
-use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+use std::os::windows::fs::OpenOptionsExt;
 
 #[cfg(windows)]
-use crate::secure_fs::{FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_OPEN_REPARSE_POINT};
+use crate::secure_fs::FILE_FLAG_OPEN_REPARSE_POINT;
 
 const RPC_ENDPOINT: &str = "http://127.0.0.1:6800/jsonrpc";
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(10);

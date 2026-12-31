@@ -13,7 +13,7 @@ use std::{
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 
 #[cfg(windows)]
-use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+use std::os::windows::fs::OpenOptionsExt;
 
 #[cfg(windows)]
 use crate::secure_fs::FILE_FLAG_OPEN_REPARSE_POINT;
