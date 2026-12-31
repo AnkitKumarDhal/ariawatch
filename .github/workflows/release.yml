@@ -116,13 +116,13 @@ jobs:
           Copy-Item "LICENSE" $portable
           Copy-Item "README.md" $portable
           Copy-Item "CHANGELOG.md" $portable
-          Copy-Item "docs\" $portableDocs -Recurse
+          Copy-Item "docs\*" $portableDocs -Recurse
 
           Copy-Item "target\release\ariawatch.exe" $standalone
           Copy-Item "LICENSE" $standalone
           Copy-Item "README.md" $standalone
           Copy-Item "CHANGELOG.md" $standalone
-          Copy-Item "docs\" $standaloneDocs -Recurse
+          Copy-Item "docs\*" $standaloneDocs -Recurse
 
           # Official aria2 Windows x64 binary
           $binaryArchiveName = "aria2-$aria2Version-win-64bit-build1.zip"
