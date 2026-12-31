@@ -243,9 +243,8 @@ impl AppPaths {
 
     #[cfg(windows)]
     pub fn prepare_runtime_dir(&self) -> Result<(), String> {
+        use crate::secure_fs::FILE_ATTRIBUTE_REPARSE_POINT;
         use std::{io::ErrorKind, os::windows::fs::MetadataExt};
-
-        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0000_0400;
 
         match std::fs::symlink_metadata(&self.runtime_dir) {
             Ok(metadata) => {

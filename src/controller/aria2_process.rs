@@ -231,9 +231,7 @@ impl ManagedAria2 {
                 ));
             }
 
-            if let Ok(body) = aria2::send_rpc_request(RPC_ENDPOINT, &request)
-                && let Ok(response) = aria2::parse_rpc_response(&body)
-                && let Ok(result) = response.into_result("ariawatch-1")
+            if let Ok(result) = aria2::submit_rpc_request(RPC_ENDPOINT, &request)
                 && result
                     .get("version")
                     .and_then(serde_json::Value::as_str)
@@ -313,9 +311,8 @@ impl ManagedAria2 {
         {
             let shutdown_result =
                 aria2::build_rpc_request("aria2.forceShutdown", Vec::new(), Some(&self.rpc_secret))
-                    .and_then(|request| aria2::send_rpc_request(RPC_ENDPOINT, &request))
-                    .and_then(|response| aria2::parse_rpc_response(&response))
-                    .and_then(|response| response.into_result("ariawatch-1").map(|_| ()));
+                    .and_then(|request| aria2::submit_rpc_request(RPC_ENDPOINT, &request))
+                    .map(|_| ());
 
             if let Err(error) = shutdown_result {
                 logging::warn(&format!(

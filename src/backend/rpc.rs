@@ -49,9 +49,7 @@ fn convert_snapshot_responses(
 impl DownloadBackend for ExternalAria2Backend {
     fn get_version(&self) -> Result<String, String> {
         let request = aria2::build_get_version_request(self.config.rpc_secret.as_deref())?;
-        let response = aria2::send_rpc_request(&self.config.rpc_url, &request)?;
-        let rpc_response = aria2::parse_rpc_response(&response)?;
-        let result = rpc_response.into_result("ariawatch-1")?;
+        let result = aria2::submit_rpc_request(&self.config.rpc_url, &request)?;
 
         Ok(result
             .get("version")

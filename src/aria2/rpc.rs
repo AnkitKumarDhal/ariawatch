@@ -72,7 +72,7 @@ pub fn build_rpc_request(
 
     let request = Aria2RpcRequest {
         jsonrpc: String::from("2.0"),
-        id: String::from("ariawatch-1"),
+        id: String::from(RPC_ID),
         method: method.to_owned(),
         params,
     };
@@ -85,6 +85,13 @@ pub fn build_get_version_request(rpc_secret: Option<&str>) -> Result<String, Str
     build_rpc_request("aria2.getVersion", Vec::new(), rpc_secret)
 }
 
+const RPC_ID: &str = "ariawatch-1";
+
+pub fn submit_rpc_request(endpoint: &str, request_json: &str) -> Result<serde_json::Value, String> {
+    let body = send_rpc_request(endpoint, request_json)?;
+    parse_rpc_response(&body)?.into_result(RPC_ID)
+}
+
 // re-usable rpc call method
 pub fn call_rpc_method(
     endpoint: &str,
@@ -93,9 +100,7 @@ pub fn call_rpc_method(
     rpc_secret: Option<&str>,
 ) -> Result<serde_json::Value, String> {
     let request = build_rpc_request(method, params, rpc_secret)?;
-    let body = send_rpc_request(endpoint, &request)?;
-    let response = parse_rpc_response(&body)?;
-    response.into_result("ariawatch-1")
+    submit_rpc_request(endpoint, &request)
 }
 
 // formats and returns the http_error details in a more presentable way

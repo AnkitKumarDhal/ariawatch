@@ -1,7 +1,10 @@
-use super::rpc::{build_rpc_request, parse_rpc_response, send_rpc_request};
-use crate::domain::{
-    download::{Download, DownloadFile, TorrentStats},
-    status::Status,
+use super::rpc::build_rpc_request;
+use crate::{
+    aria2::rpc::submit_rpc_request,
+    domain::{
+        download::{Download, DownloadFile, TorrentStats},
+        status::Status,
+    },
 };
 use serde::Deserialize;
 use std::{collections::HashMap, path::Path};
@@ -299,9 +302,7 @@ pub fn fetch_downloads(
     endpoint: &str,
     request_json: &str,
 ) -> Result<Vec<Aria2DownloadResponse>, String> {
-    let response_json = send_rpc_request(endpoint, request_json)?;
-    let rpc_response = parse_rpc_response(&response_json)?;
-    let result = rpc_response.into_result("ariawatch-1")?;
+    let result = submit_rpc_request(endpoint, request_json)?;
     parse_download_list(result)
 }
 

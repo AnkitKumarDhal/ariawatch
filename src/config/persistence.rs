@@ -4,8 +4,8 @@ use std::{
     fs::{self, OpenOptions},
     io::{Read, Write},
     path::{Path, PathBuf},
-    time::{SystemTime, UNIX_EPOCH},
 };
+use tempfile::NamedTempFile;
 
 #[cfg(unix)]
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
@@ -296,75 +296,24 @@ fn read_config(path: &Path) -> Result<UserConfig, String> {
 
 // creates the initial default config without overwriting the file created *concurrently* by another process
 fn create_default_file(path: &Path, contents: &str) -> Result<bool, String> {
-    let temporary_path = write_temporary_file(path, contents)?;
-    let result = fs::hard_link(&temporary_path, path);
-    let cleanup = fs::remove_file(&temporary_path);
+    let parent = parent_dir(path)?;
+    let mut file = NamedTempFile::new_in(parent)
+        .map_err(|error| format!("Could not create temporary config file: {error}"))?;
 
-    if let Err(error) = cleanup {
-        return Err(format!(
-            "Could not remove temporary config file {}: {error}",
-            temporary_path.display()
-        ));
-    }
+    file.write_all(contents.as_bytes())
+        .and_then(|()| file.as_file().sync_all())
+        .map_err(|error| format!("Could not write temporary config file: {error}"))?;
 
-    match result {
+    let temporary_path = file.into_temp_path();
+
+    match fs::hard_link(&temporary_path, path) {
         Ok(()) => Ok(true),
         Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
-
         Err(error) => Err(format!(
             "Could not create config file {}: {error}",
             path.display()
         )),
     }
-}
-
-// writes config contents to a uniquely named temp file with restrictive permissions
-fn write_temporary_file(path: &Path, contents: &str) -> Result<PathBuf, String> {
-    let parent = parent_dir(path)?;
-    let file_name = path.file_name().unwrap().to_string_lossy();
-
-    let timestamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_nanos();
-
-    let temporary_path = parent.join(format!(
-        ".{file_name}.{}.{timestamp}.tmp",
-        std::process::id()
-    ));
-
-    let mut options = OpenOptions::new();
-
-    options.write(true).create_new(true);
-
-    #[cfg(unix)]
-    options
-        .mode(CONFIG_FILE_MODE)
-        .custom_flags(libc::O_CLOEXEC | libc::O_NOFOLLOW);
-
-    #[cfg(windows)]
-    options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
-
-    let mut file = options.open(&temporary_path).map_err(|error| {
-        format!(
-            "Could not create temporary config file {}: {error}",
-            path.display()
-        )
-    })?;
-
-    let result = file
-        .write_all(contents.as_bytes())
-        .and_then(|()| file.sync_all());
-
-    if let Err(error) = result {
-        drop(file);
-        let _ = fs::remove_file(&temporary_path);
-        return Err(format!("COuld not write temporary config file: {error}"));
-    }
-
-    drop(file);
-
-    Ok(temporary_path)
 }
 
 #[cfg(test)]

@@ -1,6 +1,6 @@
-use super::rpc::{build_rpc_request, call_rpc_method, parse_rpc_response, send_rpc_request};
+use super::rpc::{build_rpc_request, call_rpc_method};
 use crate::{
-    aria2::{DownloadOptions, options::DownloadDefaults},
+    aria2::{DownloadOptions, options::DownloadDefaults, submit_rpc_request},
     domain::status::Status,
 };
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
@@ -155,9 +155,7 @@ pub fn add_uri_with_options(
 }
 
 fn submit_add_request(endpoint: &str, request: &str, method: &str) -> Result<String, String> {
-    let body = send_rpc_request(endpoint, request)?;
-    let result = parse_rpc_response(&body)?.into_result("ariawatch-1")?;
-    expect_gid(result, method)
+    expect_gid(submit_rpc_request(endpoint, request)?, method)
 }
 
 // this one adds a magnet uri and pauses the torrent that comes after fetching the metadata

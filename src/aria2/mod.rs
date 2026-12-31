@@ -13,7 +13,7 @@ pub use operations::{
     pause_all, pause_download, remove_download, resume_all, resume_download, validate_download_uri,
 };
 pub use options::{DownloadDefaults, DownloadOptions};
-pub use rpc::{build_get_version_request, call_rpc_method, parse_rpc_response, send_rpc_request};
+pub use rpc::{build_get_version_request, call_rpc_method, submit_rpc_request};
 pub use torrents::{
     TorrentFile, TorrentMetadataStatus, get_torrent_files, get_torrent_metadata_status,
     set_torrent_file_selection, set_torrent_file_selection_with_options,

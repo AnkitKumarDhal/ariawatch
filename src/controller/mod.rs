@@ -2,6 +2,7 @@ mod aria2_process;
 mod ipc;
 mod launcher;
 mod lock;
+use crate::secure_fs::write_atomic;
 use crate::{
     config::{UserConfig, persistence},
     logging,
@@ -10,12 +11,11 @@ use crate::{
 pub use lock::ControllerLock;
 use std::{
     fs::{self},
-    io::{self, Write},
+    io,
     path::{Path, PathBuf},
     thread,
     time::{Duration, Instant},
 };
-use tempfile::NamedTempFile;
 
 #[cfg(windows)]
 use std::os::windows::fs::MetadataExt;
@@ -151,16 +151,7 @@ impl Drop for ControllerInstance {
 }
 
 fn write_pid_automatically(path: &Path, pid: u32) -> Result<(), String> {
-    let result = (|| -> io::Result<()> {
-        let parent = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
-        let mut file = NamedTempFile::new_in(parent)?;
-        writeln!(file, "{pid}")?;
-        file.as_file().sync_all()?;
-        file.persist(path)?;
-        Ok(())
-    })();
-
-    result.map_err(|error| {
+    write_atomic(path, format!("{pid}\n").as_bytes()).map_err(|error| {
         format!(
             "Could not write controller PID file {}: {error}",
             path.display()
