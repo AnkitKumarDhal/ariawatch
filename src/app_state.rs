@@ -629,7 +629,7 @@ impl AppState {
 
         let mut seen = HashSet::with_capacity(downloads.len());
         for download in downloads {
-            if !replacement.is_removed_gid(&download.gid) {
+            if replacement.is_removed_gid(&download.gid) {
                 continue;
             }
             if !seen.insert(download.gid.clone()) {
