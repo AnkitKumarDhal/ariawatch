@@ -11,11 +11,13 @@ use crate::{
 pub use lock::ControllerLock;
 use std::{
     fs::{self},
-    io,
     path::{Path, PathBuf},
     thread,
     time::{Duration, Instant},
 };
+
+#[cfg(unix)]
+use std::io;
 
 #[cfg(windows)]
 use std::os::windows::fs::MetadataExt;
