@@ -35,7 +35,7 @@ pub fn validate_download_uri(uri: &str) -> Result<(), String> {
         return Err(String::from("Download URI is empty or contains whitespace"));
     }
 
-    if has_supported_scheme(uri) {
+    if !has_supported_scheme(uri) {
         return Err(String::from(
             "Unsupported URI scheme; use HTTP(s), FTP(s), SFTP or a magnet URI",
         ));
