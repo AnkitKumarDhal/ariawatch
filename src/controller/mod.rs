@@ -34,6 +34,8 @@ pub struct ControllerInstance {
     pid: u32,
 }
 
+const LOCK_TIMEOUT: Duration = Duration::from_secs(15);
+
 impl ControllerInstance {
     pub fn acquire(paths: &AppPaths) -> Result<Self, String> {
         paths.prepare_runtime_dir()?;
@@ -65,30 +67,19 @@ pub fn stop(paths: &AppPaths) -> Result<(), String> {
         ));
     }
 
-    let pid_file = paths.controller_pid_file();
-    let deadline = Instant::now() + Duration::from_secs(10);
+    logging::info("Managed controller acknowledged shutdown");
+    Ok(())
+}
+
+fn acquire_after_previous(paths: &AppPaths) -> Result<ControllerInstance, String> {
+    let deadline = Instant::now() + LOCK_TIMEOUT;
 
     loop {
-        match fs::symlink_metadata(&pid_file) {
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                logging::info("Managed controller stopped successfully");
-                return Ok(());
-            }
-            Ok(_) => {}
-            Err(error) => {
-                return Err(format!(
-                    "Could not check controller shutdown status: {error}"
-                ));
-            }
+        match ControllerInstance::acquire(paths) {
+            Ok(instance) => return Ok(instance),
+            Err(error) if Instant::now() >= deadline => return Err(error),
+            Err(_) => thread::sleep(Duration::from_millis(50)),
         }
-
-        if Instant::now() >= deadline {
-            return Err(String::from(
-                "Controller acknowledged shutdown but did not stop within 10 seconds",
-            ));
-        }
-
-        thread::sleep(Duration::from_millis(50));
     }
 }
 
@@ -121,7 +112,7 @@ pub fn run_internal() -> Result<(), String> {
     }
 
     let paths = AppPaths::discover()?;
-    let _instance = ControllerInstance::acquire(&paths)?;
+    let _instance = acquire_after_previous(&paths)?;
 
     #[cfg(unix)]
     let home_dir = std::env::var_os("HOME")

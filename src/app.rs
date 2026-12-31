@@ -9,6 +9,7 @@ use crate::{
     paths::AppPaths,
     ui,
 };
+use crossterm::{cursor, execute, terminal};
 use std::sync::Arc;
 
 fn should_stop_controller(managed_mode: bool, exit_choice: ui::ExitChoice) -> bool {
@@ -27,7 +28,7 @@ pub fn run(config: RuntimeConfig) -> Result<(), String> {
         }
     }
 
-    println!("ariawatch");
+    println!("ariawatch: starting...");
 
     let managed_mode = matches!(&config.mode, RuntimeMode::Managed);
 
@@ -43,7 +44,6 @@ pub fn run(config: RuntimeConfig) -> Result<(), String> {
     let backend: Arc<dyn backend::DownloadBackend> = Arc::from(backend::create_backend(config)?);
     let version = backend.get_version()?;
 
-    println!("Connected to aria2 version: {version}");
     logging::info(&format!("Connected to aria2 version: {version}"));
 
     let snapshot = backend.fetch_snapshot()?;
@@ -59,11 +59,6 @@ pub fn run(config: RuntimeConfig) -> Result<(), String> {
         history.record_downloads(&snapshot.downloads)?;
         logging::warn("Initial aria2 snapshot was incomplete; history reconcilation was skipped");
     }
-
-    println!(
-        "Fetched downloads: {} active, {} waiting, {} stopped",
-        snapshot.active_count, snapshot.waiting_count, snapshot.stopped_count
-    );
 
     logging::info(&format!(
         "Initial downloads: {} active, {} waiting, {} stopped",
@@ -87,9 +82,14 @@ pub fn run(config: RuntimeConfig) -> Result<(), String> {
         }
     }
 
-    println!("Tracked downloads: {}", state.download_count());
-
     let updates = backend.start_monitor(state.active_gids())?;
+
+    let _ = execute!(
+        std::io::stdout(),
+        cursor::MoveUp(1),
+        terminal::Clear(terminal::ClearType::FromCursorDown)
+    );
+
     let exit_choice = ui::run(
         state,
         updates,

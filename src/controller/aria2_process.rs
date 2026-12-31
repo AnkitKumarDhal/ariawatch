@@ -322,7 +322,7 @@ impl ManagedAria2 {
         #[cfg(windows)]
         {
             let shutdown_result =
-                aria2::build_rpc_request("aria2.shutdown", Vec::new(), Some(&self.rpc_secret))
+                aria2::build_rpc_request("aria2.forceShutdown", Vec::new(), Some(&self.rpc_secret))
                     .and_then(|request| aria2::send_rpc_request(RPC_ENDPOINT, &request))
                     .and_then(|response| aria2::parse_rpc_response(&response))
                     .and_then(|response| response.into_result("ariawatch-1").map(|_| ()));

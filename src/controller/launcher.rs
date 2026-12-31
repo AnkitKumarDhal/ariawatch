@@ -11,7 +11,7 @@ use std::os::windows::process::CommandExt;
 #[cfg(windows)]
 const CREATE_NO_WINODW: u32 = 0x0800_0000;
 
-const STARTUP_TIMEOUT: Duration = Duration::from_secs(10);
+const STARTUP_TIMEOUT: Duration = Duration::from_secs(20);
 const RETRY_INTERVAL: Duration = Duration::from_millis(50);
 
 // starts the controller if required and then waits for its response
@@ -48,7 +48,12 @@ pub(super) fn ensure_running(paths: &AppPaths) -> Result<(), String> {
 
     loop {
         match ipc::send_command(paths, "PING") {
-            Ok(response) if response == "PONG" => return Ok(()),
+            Ok(response) if response == "PONG" => {
+                #[cfg(unix)]
+                let _ = child.wait();
+
+                return Ok(());
+            }
             Ok(response) => {
                 return Err(format!("Unexpected response from controller: {response}"));
             }
