@@ -2,6 +2,7 @@
 use crate::paths::AppPaths;
 use crate::secure_fs::is_reparse_point;
 use std::{
+    collections::VecDeque,
     fs::{self, OpenOptions},
     io::Write,
     path::{Path, PathBuf},
@@ -44,7 +45,7 @@ pub(super) struct SessionLogEntry {
 #[derive(Default)]
 struct SessionLog {
     started_at: Option<Instant>,
-    entries: Vec<SessionLogEntry>,
+    entries: VecDeque<SessionLogEntry>,
 }
 
 impl SessionLog {
@@ -52,10 +53,10 @@ impl SessionLog {
         let started_at = self.started_at.get_or_insert_with(Instant::now);
 
         if self.entries.len() >= 500 {
-            self.entries.remove(0);
+            self.entries.pop_front();
         }
 
-        self.entries.push(SessionLogEntry {
+        self.entries.push_back(SessionLogEntry {
             elapsed: started_at.elapsed(),
             level,
             message: message.replace(['\r', '\n'], " "),
@@ -77,7 +78,7 @@ pub(super) fn session_entries() -> Vec<SessionLogEntry> {
     SESSION_LOG
         .get_or_init(|| Mutex::new(SessionLog::default()))
         .lock()
-        .map(|session| session.entries.clone())
+        .map(|session| session.entries.iter().cloned().collect())
         .unwrap_or_default()
 }
 

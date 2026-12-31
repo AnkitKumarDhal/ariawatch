@@ -1,4 +1,9 @@
-use std::{fs, path::Path, sync::mpsc, time::Duration};
+use std::{
+    fs,
+    path::Path,
+    sync::{LazyLock, mpsc},
+    time::Duration,
+};
 use ureq::{
     Agent, ResponseExt,
     http::header::{CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, RANGE},
@@ -121,7 +126,7 @@ impl SourcePreview {
             let lower = parsed.value.to_ascii_lowercase();
 
             let result = if lower.starts_with("http://") || lower.starts_with("https://") {
-                inspect_http_url(&build_client(), &parsed.value)
+                inspect_http_url(&PREVIEW_AGENT, &parsed.value)
             } else {
                 LinkCheckResult::Unverified(String::from(
                     "aria2 supports this protocol, but automatic inspection currently checks HTTP(S) only",
@@ -282,7 +287,7 @@ impl SourcePreview {
     }
 }
 
-fn build_client() -> Agent {
+static PREVIEW_AGENT: LazyLock<Agent> = LazyLock::new(|| {
     Agent::config_builder()
         .timeout_connect(Some(Duration::from_secs(3)))
         .timeout_global(Some(Duration::from_secs(6)))
@@ -296,10 +301,10 @@ fn build_client() -> Agent {
         )
         .build()
         .into()
-}
+});
 
 fn inspect_links(links: &[String]) -> Vec<LinkPreviewEntry> {
-    let client = build_client();
+    let client = PREVIEW_AGENT.clone();
 
     // Four concurrent checks avoid making a large link file take one timeout per URL.
     let worker_count = links.len().min(4);
