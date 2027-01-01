@@ -207,7 +207,7 @@ fn download_row(
 fn append_torrent_file_rows(
     rows: &mut Vec<Row<'static>>,
     download: &Download,
-    column_count: u16,
+    show_progress: bool,
     indentation: usize,
     theme: &Theme,
 ) {
@@ -237,7 +237,13 @@ fn append_torrent_file_rows(
             theme.muted
         };
 
-        let file_line = Line::from(vec![
+        let progress_value = format!(
+            "{} / {} ({percentage})",
+            format_bytes(file.downloaded),
+            format_bytes(file.size),
+        );
+
+        let mut name_spans = vec![
             Span::raw(format!(
                 "{}{} ",
                 " ".repeat(indentation),
@@ -251,17 +257,28 @@ fn append_torrent_file_rows(
                 displayed_path.display().to_string(),
                 Style::default().fg(theme.muted),
             ),
-            Span::styled(
-                format!(
-                    "  {} / {} ({percentage})",
-                    format_bytes(file.downloaded),
-                    format_bytes(file.size),
-                ),
-                Style::default().fg(progress_color),
-            ),
-        ]);
+        ];
 
-        rows.push(Row::new([Cell::from(file_line).column_span(column_count)]));
+        // Compact layouts do not have a Progress column.
+        // Keep the progress visible inline as a fallback.
+        let name_cell = if show_progress {
+            Cell::from(Line::from(name_spans))
+        } else {
+            name_spans.push(Span::styled(
+                format!("  {progress_value}"),
+                Style::default().fg(progress_color),
+            ));
+
+            Cell::from(Line::from(name_spans))
+        };
+
+        let mut cells = vec![name_cell, Cell::from("")];
+
+        if show_progress {
+            cells.push(Cell::from(progress_value).style(Style::default().fg(progress_color)));
+        }
+
+        rows.push(Row::new(cells));
     }
 }
 
@@ -478,7 +495,7 @@ fn draw_download_table(
                         ));
 
                         if torrent_marker.is_some() && !torrent_collapsed {
-                            append_torrent_file_rows(&mut rows, download, column_count, 6, theme);
+                            append_torrent_file_rows(&mut rows, download, show_progress, 6, theme);
                         }
                     }
                 }
@@ -516,7 +533,7 @@ fn draw_download_table(
                 ));
 
                 if torrent_marker.is_some() && !torrent_collapsed {
-                    append_torrent_file_rows(&mut rows, download, column_count, 4, theme);
+                    append_torrent_file_rows(&mut rows, download, show_progress, 4, theme);
                 }
             }
         }
@@ -726,7 +743,7 @@ mod tests {
 
         let mut rows = Vec::new();
 
-        append_torrent_file_rows(&mut rows, &download, 6, 4, &theme);
+        append_torrent_file_rows(&mut rows, &download, true, 4, &theme);
 
         assert_eq!(rows.len(), download.files.len());
     }
