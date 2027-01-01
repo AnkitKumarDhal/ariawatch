@@ -2,6 +2,36 @@
 
 All mentionable changes in AriaWatch are written here.
 
+## [0.6.0] - 31-12-2026
+
+### Added
+- Add persistent batch download groups with aggregate progress, status and error counts
+- Add queue filters with live status counts, search, sorting, multi-selection and group-aware operations
+- Add per-download aria2 options, including connection and split counts
+- Add custom filenames and interactive destination directory browsing
+- Add HTTP(S) source previews and cancellable magnet metadata retrieval
+- Add context-aware inspector tabs for download overview and torrent files
+- Add a scrollable session log inspector
+- Add built-in theme presets, native terminal colors, ANSI palette overrides and ASCII fallback symbols
+- Add collapsible entries for multi-file torrents
+
+### Improved
+- Redesign the queue, inspector, footer and help interfaces with contextual keyboard guidance
+- Improve keyboard navigation, half-page scrolling and directory picker navigation
+- Make tables, dialogs and inspector content responsive to terminal dimensions
+- Support validated aria2 global options for managed instances while protecting controller-critical options
+- Improve queue reconciliation and performance
+- Reduce session log overhead and reuse the source-preview HTTP client
+- Expand documentation with dedicated usage, keybindings, configuration and troubleshooting guides
+
+### Fixed
+- Preserve queue selection and viewport position when batch groups or snapshots change
+- Ensure batch imports display all submitted entries with accurate names and aggregate status
+- Fix add-download input editing, option defaults, destination and filename handling
+- Fix queue navigation, picker scrolling, dialog layout and help rendering edge cases
+- Correct aria2 global-options RPC lookup
+- Resolve Windows portability, compilation and Clippy issues
+
 ## [0.5.0] - 24-11-2026
 
 ### Added
