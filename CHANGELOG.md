@@ -2,7 +2,7 @@
 
 All mentionable changes in AriaWatch are written here.
 
-## [0.6.0] - 31-12-2026
+## [0.6.0] - 01-01-2027
 
 ### Added
 - Add persistent batch download groups with aggregate progress, status and error counts
@@ -31,6 +31,7 @@ All mentionable changes in AriaWatch are written here.
 - Fix queue navigation, picker scrolling, dialog layout and help rendering edge cases
 - Correct aria2 global-options RPC lookup
 - Resolve Windows portability, compilation and Clippy issues
+- Align per-file torrent progress with the dedicated Proress column in expanded torrent rows
 
 ## [0.5.0] - 24-11-2026
 
